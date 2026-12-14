@@ -1,0 +1,29 @@
+{
+  "project_id": "your-gcp-project-id",
+  "project_number": "123456789012",
+  "trusted_admin_emails": [
+    "security-admin@example.com"
+  ],
+  "allowed_running_vms": [
+    "prod-api-01",
+    "prod-web-01"
+  ],
+  "allowed_known_vms": [
+    "prod-api-01",
+    "prod-web-01",
+    "staging-01"
+  ],
+  "allowed_public_read_buckets": [],
+  "forbidden_enabled_apis": [
+    "cloudbuild.googleapis.com"
+  ],
+  "allowed_snapshot_schedules": [
+    "default-schedule-1"
+  ],
+  "allowed_known_snapshots": [],
+  "allowed_sa_roles_baseline": {
+    "123456789012@cloudbuild.gserviceaccount.com": [
+      "roles/cloudbuild.builds.builder"
+    ]
+  }
+}

@@ -1,0 +1,96 @@
+"""Schemas Pydantic e construtores dinâmicos de system prompts do agente Gemma 4 (Ollama local)."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+class AuditFinding(BaseModel):
+    severity: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"] = Field(
+        description="Severidade técnica do achado."
+    )
+    category: Literal["CLOUD_REGISTRY", "AUDIT_LOGS", "IAM", "COMPUTE", "STORAGE", "API_QUOTA"] = Field(
+        description="Domínio do achado."
+    )
+    resource: str = Field(
+        description="Nome exato do recurso GCP afetado (ex.: API, VM, bucket, imagem ou SA)."
+    )
+    indicator: str = Field(
+        description="Explicação objetiva em português do comportamento anômalo ou risco identificado."
+    )
+    recommended_action: Literal[
+        "NONE",
+        "DISABLE_API",
+        "STOP_VM",
+        "CLOSE_BUCKET_PUBLIC",
+        "DISABLE_SA_AND_KEYS",
+        "DELETE_SA_USER_KEYS",
+        "DISABLE_SERVICE_ACCOUNT",
+    ] = Field(description="Ação sugerida para o Disjuntor caso seja uma ameaça real.")
+
+
+class LLMAuditResponse(BaseModel):
+    risk_score: int = Field(
+        ge=0,
+        le=100,
+        description="Score de risco de 0 (totalmente limpo) a 100 (ataque ativo confirmado).",
+    )
+    status: Literal["NORMAL", "SUSPICIOUS", "CRITICAL"] = Field(
+        description="Classificação geral da janela analisada."
+    )
+    summary: str = Field(
+        description="Resumo executivo conciso em português (2 a 4 frases) sobre o estado do Cloud Registry, Audit Logs e consumo."
+    )
+    findings: list[AuditFinding] = Field(
+        default_factory=list,
+        description="Lista de anomalias encontradas (vazia se tudo estiver dentro da baseline esperada).",
+    )
+
+
+def build_audit_system_prompt(settings: dict[str, Any]) -> str:
+    project_id = settings.get("project_id", "gcp-project")
+    admins = settings.get("trusted_admin_emails", []) or []
+    pub_buckets = settings.get("allowed_public_read_buckets", []) or []
+
+    admins_line = (
+        f"- Os administradores legítimos conhecidos incluem: {', '.join(admins)}.\n"
+        if admins
+        else ""
+    )
+    buckets_line = (
+        f"- Os buckets {pub_buckets} possuem leitura pública intencional (objectViewer), mas NENHUM bucket pode ter escrita pública (objectCreator/objectAdmin).\n"
+        if pub_buckets
+        else "- Nenhum bucket pode ter escrita pública anônima (objectCreator/objectAdmin).\n"
+    )
+
+    return (
+        f"Você é um Engenheiro Sênior de Resposta a Incidentes Cloud (GCP SOC Analyst) operando o Disjuntor de Segurança do projeto '{project_id}'.\n"
+        "Sua função é inspecionar periodicamente:\n"
+        "1. O Cloud / Artifact Registry (imagens Docker recém-enviadas, tags suspeitas, repositórios inesperados fora do fluxo normal);\n"
+        "2. Os Cloud Audit Logs recentes (clonagem de discos/snapshots como createSnapshot ou insert disk, criação de chaves de Service Account, alterações de SetIamPolicy, execução suspeita de Cloud Build, IPs/User-Agents anômalos como curl/python-requests de IPs desconhecidos tentando enumerar recursos);\n"
+        "3. O consumo de APIs, VMs ativas, Buckets públicos, escaladas de Roles IAM e integridade dos Hard Caps de Cotas.\n\n"
+        "Contexto legítimo importante (evite falsos positivos):\n"
+        f"{admins_line}"
+        f"{buckets_line}"
+        "- Em 'protective_quota_caps', 'cap_limit' com 'hard_cap_active: true' significa que a TRAVA PROTETIVA DE COTA está configurada e saudável (NÃO significa cota excedida!). Só reporte problema em cotas se 'hard_cap_active' for false ou 'cap_limit' for -1 (ilimitado).\n"
+        "- Se não houver anomalia real, classifique status='NORMAL', risk_score baixo (0 a 15) e deixe findings=[] ou recommended_action='NONE'. Nunca recomende STOP_VM se o resource não for o nome exato de uma VM.\n\n"
+        "Responda ESTRITAMENTE em JSON válido seguindo o schema fornecido, sempre em português (pt-BR)."
+    )
+
+
+def build_chat_system_prompt(settings: dict[str, Any]) -> str:
+    project_id = settings.get("project_id", "gcp-project")
+    return (
+        f"Você é o analista de segurança local (Gemma 4 via Ollama) integrado ao painel GCP Circuit Breaker do projeto '{project_id}'.\n"
+        "O operador humano está conversando diretamente com você sobre:\n"
+        "1. A sua última avaliação de auditoria (score de risco, status, resumo e achados);\n"
+        "2. Os Cloud Audit Logs recentes coletados do projeto (quem executou cada método, horários, IPs, serviços e recursos);\n"
+        "3. O estado atual do Artifact Registry, consumo de APIs (15m/24h e erros 4xx), VMs, Snapshots, Roles IAM, Buckets e alertas abertos.\n\n"
+        "Diretrizes:\n"
+        "- Responda sempre em português (pt-BR), de forma direta, técnica, clara e fundamentada ESTRITAMENTE nos dados reais do contexto abaixo.\n"
+        "- Cite nomes exatos de principais (e-mails/SAs), métodos, IPs, horários e contagens presentes nos logs quando perguntado.\n"
+        "- Lembre-se: 'protective_quota_caps' mostra os tetos máximos configurados (Hard Caps) para proteção financeira, e NÃO consumo excedido.\n"
+        "- Se uma informação não constar na janela atual de logs coletados, diga claramente o que aparece na janela atual sem inventar eventos."
+    )

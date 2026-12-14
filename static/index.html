@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GCP Circuit Breaker</title>
+  <link rel="stylesheet" href="./styles.css?v=20261214chat" />
+</head>
+
+<body>
+  <!-- Topbar Técnica Minimalista (Linear / Vercel Dark) -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-cluster">
+        <span class="brand-mark">CB</span>
+        <span class="brand-name">GCP Circuit Breaker</span>
+        <span class="brand-divider">/</span>
+        <span class="project-badge" id="lblProject">gcp-project</span>
+      </div>
+
+      <nav class="nav-tabs">
+        <button class="tab-btn active" data-tab="overview" onclick="switchTab('overview')">
+          Quadro de Disjuntores <span id="navEmergCount" class="nav-alert-pill" style="display:none;">0</span>
+        </button>
+        <button class="tab-btn" data-tab="apis" onclick="switchTab('apis')">Todas as APIs</button>
+        <button class="tab-btn" data-tab="compute" onclick="switchTab('compute')">VMs, Snapshots &amp; Buckets</button>
+        <button class="tab-btn" data-tab="quotas" onclick="switchTab('quotas')">Cotas &amp; IAM</button>
+        <button class="tab-btn" data-tab="llm" onclick="switchTab('llm')">Auditor Gemma 4</button>
+        <button class="tab-btn" data-tab="rules" onclick="switchTab('rules')">Relés &amp; Ajustes</button>
+      </nav>
+
+      <div class="topbar-meta">
+        <button class="btn btn-sm" id="btnThemeToggle" onclick="toggleContrastTheme()"
+          title="Alternar entre Escuro e Claro de Alto Contraste">
+          Tema Claro/Escuro
+        </button>
+        <span id="lblOllamaPill" class="badge badge-muted">Ollama...</span>
+        <span id="lblLastScan">—</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Barra da Chave Geral (Master Breaker Controls) -->
+  <section class="master-bar">
+    <div class="master-bar-inner">
+      <div class="master-status-group">
+        <div class="master-mode-box">
+          <span class="master-label">Chave Geral Automática</span>
+          <div class="mode-segmented"
+            title="Simulação apenas alerta; Armado desarma circuitos automaticamente ao detectar violação">
+            <button id="btnModeDry" onclick="setBreakerMode('DRY_RUN')">Simulação (Dry-Run)</button>
+            <button id="btnModeArmed" onclick="setBreakerMode('ARMED')">Disjuntor Armado</button>
+          </div>
+        </div>
+        <span id="lblBoardSummary" class="badge badge-muted">Sincronizando status...</span>
+      </div>
+
+      <div class="master-actions">
+        <button class="btn btn-sm" id="btnSimEmergency" onclick="toggleEmergencyPreview()"
+          title="Simula visualmente um estado crítico na tela sem tocar na GCP">
+          Testar Visual de Emergência
+        </button>
+        <button class="btn" id="btnScanNow" onclick="triggerScanNow()">Atualizar Telemetria</button>
+        <button class="btn" id="btnLlmNow" onclick="triggerLlmNow()">Auditoria Gemma 4</button>
+        <button class="btn btn-emergency" onclick="openLockdownModal()">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+            <line x1="12" y1="2" x2="12" y2="12"></line>
+          </svg>
+          BLOQUEIO GERAL (IA &amp; BUILD)
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <main class="container">
+    <!-- PAINEL DE EMERGÊNCIA SEMPRE VISÍVEL NO TOPO DE TODAS AS ABAS -->
+    <section id="emergencyBanner" class="status-banner is-nominal">
+      <div class="status-banner-head">
+        <div class="status-banner-title-wrap">
+          <span class="beacon beacon-ok" id="emergBeacon"></span>
+          <div>
+            <div class="status-banner-headline" id="emergHeadline">SISTEMA NORMAL — Nenhuma emergência ativa</div>
+            <div class="status-banner-sub" id="emergSub">Todos os serviços operando dentro dos limites de segurança
+              configurados.</div>
+          </div>
+        </div>
+        <div id="emergHeadActions"></div>
+      </div>
+      <div id="emergItemsBox" class="emerg-items-list" style="display:none;"></div>
+    </section>
+    <!-- TAB 1: QUADRO PRINCIPAL DE DISJUNTORES INDIVIDUAIS -->
+    <section id="tab-overview" class="tab-pane active">
+      <div class="kpi-strip">
+        <div class="kpi-item">
+          <div class="kpi-label">Carga de APIs (15 min)</div>
+          <div class="kpi-val" id="kpiReq15m">—</div>
+          <div class="kpi-sub">24h: <strong id="kpiReq24h">—</strong> &bull; 4xx: <strong id="kpiErr4xx">—</strong>
+          </div>
+        </div>
+        <div class="kpi-item">
+          <div class="kpi-label">Instâncias Compute</div>
+          <div class="kpi-val" id="kpiVms">—</div>
+          <div class="kpi-sub"><strong id="kpiVcpus">—</strong> / 32 vCPUs ativas</div>
+        </div>
+        <div class="kpi-item">
+          <div class="kpi-label">Buckets Cloud Storage</div>
+          <div class="kpi-val" id="kpiBuckets">—</div>
+          <div class="kpi-sub">Públicos: <strong id="kpiPubBuckets">—</strong> &bull; Escrita: <strong
+              id="kpiPubWrite">—</strong></div>
+        </div>
+        <div class="kpi-item">
+          <div class="kpi-label">Chaves JSON SAs</div>
+          <div class="kpi-val" id="kpiSaKeys">—</div>
+          <div class="kpi-sub"><strong id="kpiSaActive">—</strong> SAs &bull; <strong id="kpiApiKeys">—</strong> API
+            Keys</div>
+        </div>
+        <div class="kpi-item">
+          <div class="kpi-label">Risco Gemma 4 (Ollama)</div>
+          <div class="kpi-val" id="kpiLlmScore">—</div>
+          <div class="kpi-sub" id="kpiLlmStatus">Aguardando inspeção</div>
+        </div>
+      </div>
+
+      <!-- BARRAMENTO 01: DISJUNTORES INDIVIDUAIS DE APIS CRÍTICAS -->
+      <div class="busbar-section">
+        <div class="busbar-header">
+          <div class="busbar-title-group">
+            <span class="busbar-icon" title="Barramento de Endpoints e APIs">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M12 22v-5"></path>
+                <path d="M9 8V2"></path>
+                <path d="M15 8V2"></path>
+                <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"></path>
+              </svg>
+            </span>
+            <span class="busbar-code">BUS-01</span>
+            <h2 class="busbar-title">Disjuntores de Serviços — APIs Críticas &amp; IA</h2>
+          </div>
+          <span class="busbar-meta" id="lblApiBusMeta">Clique na chave ON/OFF para ligar ou desligar cada API na
+            GCP</span>
+        </div>
+        <div id="criticalApisBoard" class="breaker-grid"></div>
+      </div>
+
+      <!-- BARRAMENTO 02: DISJUNTORES INDIVIDUAIS DE MÁQUINAS VIRTUAIS -->
+      <div class="busbar-section">
+        <div class="busbar-header">
+          <div class="busbar-title-group">
+            <span class="busbar-icon" title="Barramento de Instâncias e Servidores Compute">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+                stroke-linejoin="round">
+                <rect x="2" y="3" width="20" height="7" rx="1.5"></rect>
+                <rect x="2" y="14" width="20" height="7" rx="1.5"></rect>
+                <line x1="6" y1="6.5" x2="6.01" y2="6.5"></line>
+                <line x1="6" y1="17.5" x2="6.01" y2="17.5"></line>
+                <line x1="10" y1="6.5" x2="18" y2="6.5"></line>
+                <line x1="10" y1="17.5" x2="18" y2="17.5"></line>
+              </svg>
+            </span>
+            <span class="busbar-code">BUS-02</span>
+            <h2 class="busbar-title">Disjuntores de Hardware &amp; Discos — VMs Compute Engine &amp; Gerador de
+              Snapshots</h2>
+          </div>
+          <span class="busbar-meta" id="lblVmBusMeta">Controle direto de VMs (START / STOP) e Trava IAM de
+            Snapshots</span>
+        </div>
+        <div id="vmsBreakerBoard" class="breaker-grid"></div>
+      </div>
+
+      <!-- BARRAMENTO 03: RELÉS AUTOMÁTICOS DE PROTEÇÃO -->
+      <div class="busbar-section">
+        <div class="busbar-header">
+          <div class="busbar-title-group">
+            <span class="busbar-icon" title="Barramento de Relés Automáticos de Proteção">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"
+                stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                <polyline points="13 7 9 13 12 13 11 17 15 11 12 11 13 7"></polyline>
+              </svg>
+            </span>
+            <span class="busbar-code">BUS-03</span>
+            <h2 class="busbar-title">Relés Automáticos de Desarme (Gatilhos de Proteção)</h2>
+          </div>
+          <span class="busbar-meta">Ative ou desative individualmente cada gatilho automático do disjuntor</span>
+        </div>
+        <div id="rulesBreakerBoard" class="breaker-grid"></div>
+      </div>
+
+      <!-- ALERTAS E HISTÓRICO DE ACIONAMENTOS -->
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-kicker">TELEMETRIA &amp; ANOMALIAS</div>
+              <h2 class="panel-title">Alertas Ativos de Consumo &amp; Postura</h2>
+            </div>
+            <button class="btn btn-sm" onclick="ackAllAlerts()">Reconhecer todos</button>
+          </div>
+          <div id="alertsList">Carregando...</div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-kicker">HISTÓRICO DE AÇÕES</div>
+              <h2 class="panel-title">Histórico de Acionamentos do Disjuntor</h2>
+            </div>
+          </div>
+          <div id="breakerEventsList">Nenhum acionamento registrado.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: TODAS AS APIS -->
+    <section id="tab-apis" class="tab-pane">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">serviceruntime.googleapis.com</div>
+            <h2 class="panel-title">Quadro Completo de APIs &amp; Disjuntores Individuais</h2>
+          </div>
+          <input type="text" id="apiSearchInput" placeholder="Filtrar API (aiplatform, storage, run)..."
+            oninput="renderApisTable()" style="max-width: 300px;" />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Serviço / API</th>
+                <th>Estado</th>
+                <th>Req (15 min)</th>
+                <th>Erros 4xx (15 min)</th>
+                <th>Req (24h)</th>
+                <th>Disjuntor Individual</th>
+              </tr>
+            </thead>
+            <tbody id="apisTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: COMPUTE & BUCKETS -->
+    <section id="tab-compute" class="tab-pane">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">compute.googleapis.com</div>
+            <h2 class="panel-title">Máquinas Virtuais, OS Login &amp; Disjuntores por VM</h2>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Instância</th>
+                <th>Zona</th>
+                <th>Máquina / vCPUs</th>
+                <th>GPUs</th>
+                <th>IP Interno / Externo</th>
+                <th>OS Login</th>
+                <th>Baseline</th>
+                <th>Disjuntor Individual</th>
+              </tr>
+            </thead>
+            <tbody id="vmsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">compute.googleapis.com/snapshots &amp; iam.v2.denypolicies</div>
+            <h2 class="panel-title">Relé Gerador de Snapshots &amp; Autorizações de Clonagem de Disco</h2>
+          </div>
+          <div id="snapLockHeaderControl"></div>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px; align-items:center;">
+          <input type="text" id="quickAuthSnapInput"
+            placeholder="Pré-autorizar nome de snapshot (ex.: backup-migracao-1412) ou e-mail..."
+            style="max-width:440px;" />
+          <button class="btn btn-white btn-sm" onclick="quickAuthorizeSnapshotOrPrincipal()">Autorizar Snapshot /
+            Identidade</button>
+        </div>
+        <div class="table-wrap" style="max-height: 360px; overflow-y: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Snapshot</th>
+                <th>Disco de Origem</th>
+                <th>Tamanho</th>
+                <th>Classificação / Agenda</th>
+                <th>Criação</th>
+                <th>Ação do Relé</th>
+              </tr>
+            </thead>
+            <tbody id="snapshotsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">storage.googleapis.com</div>
+            <h2 class="panel-title">Buckets Cloud Storage &amp; Travas de Exposição Pública</h2>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Bucket</th>
+                <th>Região</th>
+                <th>Public Access Prevention</th>
+                <th>Uniform Access</th>
+                <th>Política de Exposição</th>
+                <th>Trava de Isolamento</th>
+              </tr>
+            </thead>
+            <tbody id="bucketsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: QUOTAS & IAM -->
+    <section id="tab-quotas" class="tab-pane">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">consumerQuotaOverrides</div>
+            <h2 class="panel-title">Travas Financeiras de Cota por API (Hard Caps)</h2>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Controle Operacional</th>
+                <th>Métrica GCP</th>
+                <th>Escopo</th>
+                <th>Teto Efetivo</th>
+                <th>Padrão Original</th>
+                <th>Integridade</th>
+              </tr>
+            </thead>
+            <tbody id="quotasTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-kicker">iam.googleapis.com &amp; getIamPolicy</div>
+              <h2 class="panel-title">Chaves / Service Accounts, Roles IAM &amp; Disjuntores</h2>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Chave / Service Account</th>
+                  <th>Roles IAM (Baseline vs. Escalada)</th>
+                  <th>Chaves JSON</th>
+                  <th>Disjuntor da Chave</th>
+                </tr>
+              </thead>
+              <tbody id="saTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-kicker">Vigilância Global de Roles &amp; Credenciais</div>
+              <h2 class="panel-title">Monitor de Escalada de Roles &amp; API Keys</h2>
+            </div>
+          </div>
+          <div id="cloudBuildRolesBox" style="margin-bottom: 16px;"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Identificação</th>
+                  <th>Escopo Restrito</th>
+                  <th>Criação</th>
+                </tr>
+              </thead>
+              <tbody id="apiKeysTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: GEMMA 4 OLLAMA AUDITOR & CHAT -->
+    <section id="tab-llm" class="tab-pane">
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-kicker">AUDITORIA LOCAL • OLLAMA</div>
+              <h2 class="panel-title">Parecer do Gemma 4 sobre Registry &amp; Logs</h2>
+            </div>
+            <button class="btn btn-white btn-sm" onclick="triggerLlmNow()">Executar Nova Auditoria</button>
+          </div>
+          <div id="llmLatestBox">Nenhuma auditoria executada ainda.</div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-kicker">INVESTIGAÇÃO CONVERSACIONAL • LOGS &amp; AVALIAÇÃO</div>
+              <h2 class="panel-title">Conversar com o Gemma 4 sobre os Logs</h2>
+            </div>
+            <button class="btn btn-sm" onclick="clearLlmChat()">Limpar Conversa</button>
+          </div>
+
+          <div class="chat-shell">
+            <div class="chat-quick-chips">
+              <button type="button" class="chat-chip"
+                onclick="askGemmaQuick('Explique por que você atribuiu esse score e status na última avaliação.')">Por
+                que esse score?</button>
+              <button type="button" class="chat-chip"
+                onclick="askGemmaQuick('Resuma quem executou ações administrativas nos Cloud Audit Logs atuais e de quais IPs.')">Quem
+                agiu nos Audit Logs?</button>
+              <button type="button" class="chat-chip"
+                onclick="askGemmaQuick('Existe algum comportamento suspeito nos repositórios do Artifact Registry, VMs ou Snapshots?')">Há
+                algo suspeito no Registry/VMs?</button>
+              <button type="button" class="chat-chip"
+                onclick="askGemmaQuick('Quais APIs tiveram maior consumo ou erros 4xx nos últimos 15 minutos?')">Consumo
+                &amp; erros 4xx de APIs</button>
+            </div>
+
+            <div id="llmChatFeed" class="chat-feed">
+              <div style="color:var(--text-3); font-size:13.5px;">
+                Envie uma pergunta abaixo ou clique em qualquer linha da tabela de logs para discutir um evento
+                específico com o Gemma 4.
+              </div>
+            </div>
+
+            <div class="chat-input-bar">
+              <input type="text" id="llmChatInput"
+                placeholder="Pergunte ao Gemma 4 sobre os logs, IPs, métodos ou sobre o parecer acima..."
+                onkeydown="if(event.key==='Enter') sendLlmChat()" />
+              <button class="btn btn-white" id="btnSendChat" onclick="sendLlmChat()">Enviar</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">cloudaudit.googleapis.com</div>
+            <h2 class="panel-title">Trilha Administrativa &amp; IAM (Cloud Audit Logs)</h2>
+          </div>
+          <span style="font-size:12.5px; color:var(--text-2);">Clique em "Perguntar à IA" em qualquer linha para
+            analisar o evento no chat acima</span>
+        </div>
+        <div class="table-wrap" style="max-height: 440px; overflow-y: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 170px;">Horário</th>
+                <th style="width: 260px;">Principal (Autor)</th>
+                <th>Serviço &amp; Método</th>
+                <th style="width: 150px;">IP de Origem</th>
+                <th style="width: 145px;">Análise IA</th>
+              </tr>
+            </thead>
+            <tbody id="auditLogsTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-kicker">artifactregistry.googleapis.com</div>
+            <h2 class="panel-title">Repositórios &amp; Artefatos Recentes no Cloud Registry</h2>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 260px;">Repositório</th>
+                <th style="width: 120px;">Formato</th>
+                <th>Artefatos / Digests Recentes</th>
+                <th style="width: 180px;">Última Atualização</th>
+              </tr>
+            </thead>
+            <tbody id="registryTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: RULES & SETTINGS -->
+    <section id="tab-rules" class="tab-pane">
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-kicker">MOTOR DETERMINÍSTICO</div>
+              <h2 class="panel-title">Configuração Detalhada de Relés &amp; Regras</h2>
+            </div>
+          </div>
+          <div id="rulesConfigList"></div>
+
+          <hr style="border: none; border-top: 1px solid var(--border); margin: 20px 0;" />
+          <div class="panel-kicker">EDITOR DE RELÉ</div>
+          <h3 class="panel-title" style="margin-bottom: 14px;">Criar ou Atualizar Regra de Desarme</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Identificador (ID)</label>
+              <input type="text" id="newRuleId" placeholder="ex.: rule_custom_storage_spike" />
+            </div>
+            <div class="form-group">
+              <label>Título da Regra</label>
+              <input type="text" id="newRuleName" placeholder="ex.: Surto na API do Cloud Storage" />
+            </div>
+            <div class="form-group">
+              <label>Domínio</label>
+              <select id="newRuleCat">
+                <option value="APIS">APIS</option>
+                <option value="VMS">VMS</option>
+                <option value="SNAPSHOTS">SNAPSHOTS</option>
+                <option value="BUCKETS">BUCKETS</option>
+                <option value="QUOTAS">QUOTAS</option>
+                <option value="IAM">IAM</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Condição Monitorada</label>
+              <select id="newRuleType">
+                <option value="api_requests_15m_gt">api_requests_15m_gt (Consumo de APIs em 15m)</option>
+                <option value="any_api_requests_15m_gt">any_api_requests_15m_gt (Qualquer API acima de X req/15m)
+                </option>
+                <option value="api_4xx_15m_gt">api_4xx_15m_gt (Erros 4xx/403 acima de X em 15m)</option>
+                <option value="forbidden_api_enabled">forbidden_api_enabled (API proibida habilitada)</option>
+                <option value="unknown_vm_running">unknown_vm_running (VM fora da baseline)</option>
+                <option value="vm_has_gpu">vm_has_gpu (VM GCE com GPU)</option>
+                <option value="unauthorized_snapshot_created">unauthorized_snapshot_created (Snapshot manual não
+                  autorizado)</option>
+                <option value="bucket_public_write">bucket_public_write (Bucket com escrita pública)</option>
+                <option value="bucket_unauthorized_public_read">bucket_unauthorized_public_read (Bucket público não
+                  autorizado)</option>
+                <option value="iam_sudden_admin_role_escalation">iam_sudden_admin_role_escalation (Escalada repentina de role ADMIN em qualquer chave/SA)</option>
+                <option value="iam_sudden_critical_role_escalation">iam_sudden_critical_role_escalation (Escalada repentina de outras roles críticas em qualquer chave/SA)</option>
+                <option value="sa_user_keys_gt">sa_user_keys_gt (Chaves JSON USER_MANAGED &gt; X)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Severidade</label>
+              <select id="newRuleSev">
+                <option value="CRITICAL">CRITICAL</option>
+                <option value="HIGH">HIGH</option>
+                <option value="WARNING">WARNING</option>
+                <option value="MEDIUM">MEDIUM</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Ação Automática do Disjuntor</label>
+              <select id="newRuleAction">
+                <option value="ALERT_ONLY">ALERT_ONLY (Apenas alerta)</option>
+                <option value="DISABLE_SA_AND_KEYS">DISABLE_SA_AND_KEYS (Desativar Chave JSON + Service Account)</option>
+                <option value="STRIP_SA_ESCALATED_ROLES">STRIP_SA_ESCALATED_ROLES (Remover Roles Escaladas da SA)</option>
+                <option value="DISABLE_API">DISABLE_API (Desligar API)</option>
+                <option value="STOP_VM">STOP_VM (Desligar VM)</option>
+                <option value="BLOCK_UNAUTHORIZED_SNAPSHOT">BLOCK_UNAUTHORIZED_SNAPSHOT (Excluir Snapshot + Trava IAM
+                  Deny)</option>
+                <option value="LOCK_SNAPSHOT_GENERATION">LOCK_SNAPSHOT_GENERATION (Ativar Trava IAM Deny de Snapshots)
+                </option>
+                <option value="CLOSE_BUCKET_PUBLIC">CLOSE_BUCKET_PUBLIC (Trancar Bucket + PAP)</option>
+                <option value="DELETE_SA_USER_KEYS">DELETE_SA_USER_KEYS (Revogar Chaves JSON da SA)</option>
+                <option value="REAPPLY_QUOTA_CAP">REAPPLY_QUOTA_CAP (Reaplicar Hard Cap de Cota)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Parâmetros JSON</label>
+            <textarea id="newRuleParams">{"services": ["storage.googleapis.com"], "max_requests_15m": 5000}</textarea>
+          </div>
+          <div class="form-group">
+            <label>Descrição Operacional</label>
+            <input type="text" id="newRuleDesc" placeholder="Objetivo e critério de desarme desta regra..." />
+          </div>
+          <button class="btn btn-white" onclick="saveCustomRule()">Salvar Regra</button>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <div class="panel-kicker">PARÂMETROS GLOBAIS &amp; IA LOCAL</div>
+              <h2 class="panel-title">Ollama Gemma 4 24B, Baselines &amp; Webhooks</h2>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Endpoint do Servidor Ollama Local</label>
+            <input type="text" id="cfgOllamaUrl" placeholder="http://127.0.0.1:11434" />
+          </div>
+          <div class="form-group">
+            <label>Modelo Gemma 4 no Ollama</label>
+            <input type="text" id="cfgLlmModel" list="ollamaModelsList" placeholder="gemma4:24b" />
+            <datalist id="ollamaModelsList"></datalist>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Ciclo de Coleta GCP (segundos)</label>
+              <input type="number" id="cfgPollSec" min="30" max="3600" />
+            </div>
+            <div class="form-group">
+              <label>Ciclo Gemma 4 (minutos)</label>
+              <input type="number" id="cfgLlmMin" min="2" max="1440" />
+            </div>
+            <div class="form-group">
+              <label>Limiar de Risco Auto-Trip (0–100)</label>
+              <input type="number" id="cfgLlmScore" min="50" max="100" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Webhook de Notificação (Slack / Google Chat / Discord)</label>
+            <input type="text" id="cfgWebhook" placeholder="https://hooks.slack.com/services/..." />
+          </div>
+          <div class="form-group">
+            <label>Baseline de VMs Conhecidas (separadas por vírgula)</label>
+            <textarea id="cfgAllowedVms"></textarea>
+          </div>
+          <div class="form-group">
+            <label>APIs Bloqueadas (desarme imediato se religadas)</label>
+            <textarea id="cfgForbiddenApis"></textarea>
+          </div>
+          <div class="form-group">
+            <label>Buckets com Leitura Pública Autorizada</label>
+            <input type="text" id="cfgAllowedBuckets" />
+          </div>
+          <div class="form-group">
+            <label>Snapshots Manuais Autorizados na Baseline (separados por vírgula)</label>
+            <textarea id="cfgAllowedSnapshots"></textarea>
+          </div>
+          <div class="form-group">
+            <label>Identidades Autorizadas a Gerar Snapshots Manuais (e-mails separados por vírgula)</label>
+            <input type="text" id="cfgAuthSnapPrincipals"
+              placeholder="vazio = bloqueia criação manual para todos quando travado" />
+          </div>
+          <button class="btn btn-white" onclick="saveGlobalSettings()">Salvar Parâmetros</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Próprio de Confirmação de Ação de Disjuntor -->
+  <div id="breakerModal" class="modal-backdrop" onclick="if(event.target===this) closeBreakerModal()">
+    <div class="modal-card">
+      <div class="modal-kicker" id="modalKicker">CONFIRMAÇÃO DE AÇÃO</div>
+      <div class="modal-title" id="modalTitle">Confirmar operação</div>
+      <div class="modal-transition" id="modalTransition"></div>
+      <div class="modal-desc" id="modalDesc"></div>
+      <div class="modal-actions">
+        <button class="btn" onclick="closeBreakerModal()">Cancelar</button>
+        <button class="btn" id="modalConfirmBtn">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Forense de Origem & Logs Numerados por Linha (Ao Clicar no Alerta) -->
+  <div id="evidenceModal" class="modal-backdrop" onclick="if(event.target===this) closeEvidenceModal()">
+    <div class="modal-card modal-wide">
+      <div class="modal-wide-header">
+        <div>
+          <div class="modal-kicker" id="evKicker">RASTREABILIDADE FORENSE &amp; ORIGEM DO ALERTA</div>
+          <div class="modal-title" id="evTitle" style="margin-bottom:4px;">Inspecionando evidência...</div>
+          <div id="evSubtitle" style="font-size:13.5px; color:var(--text-2);"></div>
+        </div>
+        <button class="btn btn-sm" onclick="closeEvidenceModal()">Fechar (Esc)</button>
+      </div>
+      <div class="modal-wide-body" id="evBody">
+        Carregando origem e logs da GCP...
+      </div>
+    </div>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>GCP Circuit Breaker &bull; <span id="lblFooterProject">Google Cloud</span></span>
+      <span>Execução local autônoma via LLM (Ollama)</span>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast"></div>
+  <script src="./app.js?v=20261214chat"></script>
+</body>
+
+</html>
