@@ -1,6 +1,18 @@
 {
   "project_id": "your-gcp-project-id",
   "project_number": "123456789012",
+  "email_enabled": false,
+  "smtp_host": "smtp.gmail.com",
+  "smtp_port": 587,
+  "smtp_use_tls": true,
+  "smtp_username": "alerts@example.com",
+  "smtp_from": "GCP Circuit Breaker <alerts@example.com>",
+  "email_recipients": [
+    "secops@example.com"
+  ],
+  "email_on_alert": true,
+  "email_on_breaker_trip": true,
+  "email_on_breaker_untrip": true,
   "trusted_admin_emails": [
     "security-admin@example.com"
   ],

@@ -6,7 +6,11 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from app.breaker import execute_breaker_action
+from app.breaker import (
+    execute_breaker_action,
+    notify_security_event,
+    send_email_notification,
+)
 from app.collectors import fetch_resource_audit_logs, format_numbered_lines
 from app.llm import check_ollama_status
 from app.scheduler import RUNTIME_STATE, perform_scan_cycle
@@ -31,6 +35,15 @@ from .schemas import AckPayload, ManualTripRequest, RulePayload
 router = APIRouter(prefix="/api", tags=["circuit-breaker"])
 
 
+def _sanitize_settings_for_client(raw_settings: dict[str, Any]) -> dict[str, Any]:
+    """Oculta segredos SMTP ao retornar configurações para o navegador."""
+    safe = dict(raw_settings)
+    has_pwd = bool(str(safe.get("smtp_password") or "").strip())
+    safe["smtp_password"] = ""
+    safe["smtp_password_configured"] = has_pwd
+    return safe
+
+
 @router.get("/dashboard")
 async def api_dashboard() -> dict[str, Any]:
     settings = get_settings()
@@ -40,7 +53,7 @@ async def api_dashboard() -> dict[str, Any]:
     )
     return {
         "runtime": RUNTIME_STATE,
-        "settings": settings,
+        "settings": _sanitize_settings_for_client(settings),
         "ollama": ollama,
         "latest_snapshot": get_latest_snapshot(),
         "history": list_snapshot_history(limit=30),
@@ -62,7 +75,67 @@ async def api_scan_now() -> dict[str, Any]:
 
 @router.post("/settings")
 async def api_update_settings(patch: dict[str, Any]) -> dict[str, Any]:
-    return update_settings(patch)
+    prev_settings = get_settings()
+    prev_mode = str(prev_settings.get("breaker_mode", "DRY_RUN")).upper()
+
+    clean_patch = dict(patch)
+    if clean_patch.pop("clear_smtp_password", False):
+        clean_patch["smtp_password"] = ""
+    elif "smtp_password" in clean_patch and not str(clean_patch["smtp_password"] or "").strip():
+        # Mantém a senha SMTP já salva quando o campo vem vazio da interface
+        clean_patch.pop("smtp_password", None)
+
+    updated = update_settings(clean_patch)
+    new_mode = str(updated.get("breaker_mode", "DRY_RUN")).upper()
+    if "breaker_mode" in clean_patch and new_mode != prev_mode:
+        is_armed = new_mode == "ARMED"
+        await notify_security_event(
+            updated,
+            "BREAKER_TRIP" if is_armed else "BREAKER_UNTRIP",
+            {
+                "event_label": "CHAVE GERAL ARMADA (AUTO-TRIP)" if is_armed else "CHAVE GERAL DESACIONADA (SIMULAÇÃO)",
+                "severity": "WARNING" if is_armed else "INFO",
+                "project_id": updated["project_id"],
+                "title": "Chave Geral do Quadro Alterada",
+                "target": "Quadro Geral (Master Breaker)",
+                "message": (
+                    "O quadro geral foi alterado para ARMADO (Auto-Trip): violações críticas passarão a bloquear recursos automaticamente na GCP."
+                    if is_armed
+                    else "O quadro geral foi desacionado para SIMULAÇÃO (Dry-Run): violações apenas emitirão alertas sem desligar recursos automaticamente."
+                ),
+                "breaker_status": f"{prev_mode} -> {new_mode}",
+                "trigger_source": "MANUAL_OPERATOR_UI",
+            },
+        )
+    return _sanitize_settings_for_client(updated)
+
+
+@router.post("/notifications/test-email")
+async def api_test_email_notification(draft: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Envia um e-mail de teste imediato usando as configurações salvas mescladas com rascunho opcional do formulário."""
+    effective = dict(get_settings())
+    if draft:
+        for k, v in draft.items():
+            if k == "smtp_password" and not str(v or "").strip():
+                continue
+            if v is not None:
+                effective[k] = v
+
+    ok, msg = await send_email_notification(
+        effective,
+        "TEST",
+        {
+            "project_id": effective.get("project_id", "gcp-project"),
+            "severity": "INFO",
+            "title": "Teste de Notificação por E-mail (SMTP)",
+            "target": "Canal de E-mail do GCP Circuit Breaker",
+            "message": "Este é um disparo de verificação confirmando que você receberá e-mails sempre que um alerta disparar ou quando qualquer disjuntor for acionado/desacionado.",
+            "breaker_status": "CONECTIVIDADE SMTP OK",
+            "trigger_source": "MANUAL_EMAIL_TEST",
+        },
+        force=True,
+    )
+    return {"success": ok, "message": msg}
 
 
 @router.post("/settings/adopt-baseline")
@@ -116,7 +189,7 @@ async def api_adopt_current_baseline() -> dict[str, Any]:
             "public_read_buckets": len(pub_read_buckets),
             "service_accounts_with_roles": len(sa_roles_baseline),
         },
-        "settings": updated,
+        "settings": _sanitize_settings_for_client(updated),
     }
 
 

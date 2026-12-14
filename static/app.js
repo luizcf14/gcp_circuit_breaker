@@ -1556,6 +1556,21 @@ function renderRulesAndSettings(rules, settings) {
     document.getElementById("cfgLlmMin").value = settings.llm_interval_minutes || 15;
     document.getElementById("cfgLlmScore").value = settings.llm_auto_trip_score || 85;
     document.getElementById("cfgWebhook").value = settings.webhook_url || "";
+    document.getElementById("cfgEmailEnabled").checked = Boolean(settings.email_enabled);
+    document.getElementById("cfgEmailOnAlert").checked = settings.email_on_alert !== false;
+    document.getElementById("cfgEmailOnTrip").checked = settings.email_on_breaker_trip !== false;
+    document.getElementById("cfgEmailOnUntrip").checked = settings.email_on_breaker_untrip !== false;
+    document.getElementById("cfgSmtpHost").value = settings.smtp_host || "smtp.gmail.com";
+    document.getElementById("cfgSmtpPort").value = settings.smtp_port || 587;
+    document.getElementById("cfgSmtpTls").checked = settings.smtp_use_tls !== false;
+    document.getElementById("cfgSmtpUser").value = settings.smtp_username || "";
+    document.getElementById("cfgSmtpPassword").value = "";
+    const pwdBadge = document.getElementById("lblSmtpPwdStatus");
+    if (pwdBadge) {
+      pwdBadge.style.display = settings.smtp_password_configured ? "inline-block" : "none";
+    }
+    document.getElementById("cfgSmtpFrom").value = settings.smtp_from || "";
+    document.getElementById("cfgEmailRecipients").value = (settings.email_recipients || []).join(", ");
     document.getElementById("cfgAllowedVms").value = (settings.allowed_known_vms || []).join(", ");
     document.getElementById("cfgForbiddenApis").value = (settings.forbidden_enabled_apis || []).join(", ");
     document.getElementById("cfgAllowedBuckets").value = (settings.allowed_public_read_buckets || []).join(", ");
@@ -1794,6 +1809,17 @@ async function saveGlobalSettings() {
     llm_interval_minutes: Number(document.getElementById("cfgLlmMin").value) || 15,
     llm_auto_trip_score: Number(document.getElementById("cfgLlmScore").value) || 85,
     webhook_url: document.getElementById("cfgWebhook").value.trim(),
+    email_enabled: document.getElementById("cfgEmailEnabled").checked,
+    email_on_alert: document.getElementById("cfgEmailOnAlert").checked,
+    email_on_breaker_trip: document.getElementById("cfgEmailOnTrip").checked,
+    email_on_breaker_untrip: document.getElementById("cfgEmailOnUntrip").checked,
+    smtp_host: document.getElementById("cfgSmtpHost").value.trim(),
+    smtp_port: Number(document.getElementById("cfgSmtpPort").value) || 587,
+    smtp_use_tls: document.getElementById("cfgSmtpTls").checked,
+    smtp_username: document.getElementById("cfgSmtpUser").value.trim(),
+    smtp_password: document.getElementById("cfgSmtpPassword").value,
+    smtp_from: document.getElementById("cfgSmtpFrom").value.trim(),
+    email_recipients: splitList("cfgEmailRecipients"),
     allowed_known_vms: splitList("cfgAllowedVms"),
     forbidden_enabled_apis: splitList("cfgForbiddenApis"),
     allowed_public_read_buckets: splitList("cfgAllowedBuckets"),
@@ -1801,8 +1827,48 @@ async function saveGlobalSettings() {
     authorized_snapshot_principals: document.getElementById("cfgAuthSnapPrincipals") ? splitList("cfgAuthSnapPrincipals") : undefined,
   };
   await apiFetch("/api/settings", { method: "POST", body: JSON.stringify(patch) });
+  document.getElementById("cfgSmtpPassword").value = "";
   showToast("Parâmetros salvos.");
   await loadDashboard();
+}
+
+function applySmtpPreset(host, port, tls) {
+  document.getElementById("cfgSmtpHost").value = host;
+  document.getElementById("cfgSmtpPort").value = port;
+  document.getElementById("cfgSmtpTls").checked = Boolean(tls);
+  showToast(`Preset SMTP aplicado (${host}:${port}).`);
+}
+
+async function sendTestEmailNow() {
+  const btn = document.getElementById("btnTestEmail");
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = "Enviando teste...";
+  try {
+    const draft = {
+      smtp_host: document.getElementById("cfgSmtpHost").value.trim(),
+      smtp_port: Number(document.getElementById("cfgSmtpPort").value) || 587,
+      smtp_use_tls: document.getElementById("cfgSmtpTls").checked,
+      smtp_username: document.getElementById("cfgSmtpUser").value.trim(),
+      smtp_password: document.getElementById("cfgSmtpPassword").value,
+      smtp_from: document.getElementById("cfgSmtpFrom").value.trim(),
+      email_recipients: document
+        .getElementById("cfgEmailRecipients")
+        .value.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    };
+    const res = await apiFetch("/api/notifications/test-email", {
+      method: "POST",
+      body: JSON.stringify(draft),
+    });
+    showToast(res.message, !res.success);
+  } catch (err) {
+    showToast(`Erro no teste de e-mail: ${err.message}`, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
 }
 
 async function authorizeSaRolesBaseline(saEmail) {

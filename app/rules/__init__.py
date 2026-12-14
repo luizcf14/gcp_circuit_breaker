@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.breaker import execute_breaker_action, send_webhook_notification
+from app.breaker import execute_breaker_action, notify_security_event
 from app.storage import get_previous_snapshot, list_alerts, list_rules, record_alert
 
 from .evaluators import RULE_EVALUATORS, EvalContext
@@ -122,9 +122,10 @@ async def evaluate_posture_and_trip(
                 "message": msg,
                 "breaker_status": b_status,
                 "project_id": settings["project_id"],
+                "trigger_source": f"RULE:{rule['id']}",
             }
             triggered.append(item)
-            await send_webhook_notification(settings.get("webhook_url", ""), item)
+            await notify_security_event(settings, "ALERT", item)
 
     return triggered
 

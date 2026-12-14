@@ -10,7 +10,12 @@ from app.collectors import build_gcp_headers, get_gcloud_access_token
 from app.storage import record_breaker_event
 
 from .actions import ACTION_DISPATCH, ActionContext
-from .notifications import send_webhook_notification
+from .notifications import (
+    is_untrip_action,
+    notify_security_event,
+    send_email_notification,
+    send_webhook_notification,
+)
 
 
 async def execute_breaker_action(
@@ -90,7 +95,34 @@ async def execute_breaker_action(
         success=success,
         result_message=result_msg,
     )
+
+    ev_kind = "BREAKER_UNTRIP" if is_untrip_action(action) else "BREAKER_TRIP"
+    ev_label = (
+        "DISJUNTOR DESACIONADO (RELIGADO / ON)"
+        if ev_kind == "BREAKER_UNTRIP"
+        else "DISJUNTOR ACIONADO (BLOQUEIO / OFF)"
+    )
+    await notify_security_event(
+        settings,
+        ev_kind,
+        {
+            "event_label": ev_label,
+            "severity": "INFO" if ev_kind == "BREAKER_UNTRIP" else "CRITICAL",
+            "project_id": project_id,
+            "title": f"{action} ({'Sucesso' if success else 'Falha'})",
+            "target": target_resource,
+            "message": result_msg,
+            "breaker_status": f"{mode} • {'OK' if success else 'ERRO'}",
+            "trigger_source": trigger_source,
+        },
+    )
     return {"executed": True, "mode": mode, "success": success, "message": result_msg}
 
 
-__all__ = ["execute_breaker_action", "send_webhook_notification"]
+__all__ = [
+    "execute_breaker_action",
+    "is_untrip_action",
+    "notify_security_event",
+    "send_email_notification",
+    "send_webhook_notification",
+]

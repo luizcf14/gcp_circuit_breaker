@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from app.breaker import execute_breaker_action, send_webhook_notification
+from app.breaker import execute_breaker_action, notify_security_event
 from app.storage import record_alert, save_llm_audit
 
 from .ollama_client import check_ollama_status, extract_json_object, resolve_effective_model
@@ -225,8 +225,9 @@ async def run_llm_registry_and_log_audit(
                     breaker_action=finding.recommended_action,
                     breaker_status=b_status,
                 )
-                await send_webhook_notification(
-                    settings.get("webhook_url", ""),
+                await notify_security_event(
+                    settings,
+                    "ALERT",
                     {
                         "severity": finding.severity,
                         "project_id": settings["project_id"],
@@ -234,6 +235,7 @@ async def run_llm_registry_and_log_audit(
                         "target": finding.resource,
                         "message": finding.indicator,
                         "breaker_status": b_status,
+                        "trigger_source": f"LLM_GEMMA4(score={parsed.risk_score})",
                     },
                 )
 

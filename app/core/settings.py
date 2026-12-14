@@ -85,6 +85,20 @@ def _load_default_settings() -> dict[str, Any]:
         "llm_model": os.environ.get("OLLAMA_MODEL", "gemma4:24b"),
         "llm_auto_trip_score": 85,
         "webhook_url": os.environ.get("ALERT_WEBHOOK_URL", ""),
+        # Notificações por E-mail (SMTP) para alertas, acionamento e desacionamento de disjuntores
+        "email_enabled": bool(os.environ.get("SMTP_HOST") and os.environ.get("ALERT_EMAIL_TO")),
+        "smtp_host": os.environ.get("SMTP_HOST", "smtp.gmail.com"),
+        "smtp_port": int(os.environ.get("SMTP_PORT", "587") or 587),
+        "smtp_use_tls": os.environ.get("SMTP_USE_TLS", "true").lower() not in ("0", "false", "no"),
+        "smtp_username": os.environ.get("SMTP_USERNAME", ""),
+        "smtp_password": os.environ.get("SMTP_PASSWORD", ""),
+        "smtp_from": os.environ.get("SMTP_FROM", ""),
+        "email_recipients": [
+            e.strip() for e in os.environ.get("ALERT_EMAIL_TO", "").split(",") if e.strip()
+        ],
+        "email_on_alert": True,
+        "email_on_breaker_trip": True,
+        "email_on_breaker_untrip": True,
         "trusted_admin_emails": [],
         "allowed_running_vms": [],
         "allowed_known_vms": [],

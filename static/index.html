@@ -523,7 +523,8 @@
           <div id="rulesConfigList"></div>
 
           <details style="margin-top: 20px; border-top: 1px solid var(--border); padding-top: 16px;">
-            <summary style="cursor: pointer; font-family: var(--font-mono); font-size: 12.5px; color: var(--text-2); font-weight: 600;">
+            <summary
+              style="cursor: pointer; font-family: var(--font-mono); font-size: 12.5px; color: var(--text-2); font-weight: 600;">
               Modo Avançado — Editor Manual de Regra (JSON)
             </summary>
             <div style="margin-top: 14px;">
@@ -551,17 +552,22 @@
                   <label>Condição Monitorada</label>
                   <select id="newRuleType">
                     <option value="api_requests_15m_gt">api_requests_15m_gt (Consumo de APIs em 15m)</option>
-                    <option value="any_api_requests_15m_gt">any_api_requests_15m_gt (Qualquer API acima de X req/15m)</option>
+                    <option value="any_api_requests_15m_gt">any_api_requests_15m_gt (Qualquer API acima de X req/15m)
+                    </option>
                     <option value="api_4xx_15m_gt">api_4xx_15m_gt (Erros 4xx/403 acima de X em 15m)</option>
                     <option value="forbidden_api_enabled">forbidden_api_enabled (API proibida habilitada)</option>
                     <option value="unknown_vm_running">unknown_vm_running (VM fora da baseline)</option>
                     <option value="vm_has_gpu">vm_has_gpu (VM GCE com GPU)</option>
                     <option value="dangerous_firewall_rule">dangerous_firewall_rule (Firewall VPC aberto)</option>
-                    <option value="unauthorized_snapshot_created">unauthorized_snapshot_created (Snapshot manual não autorizado)</option>
+                    <option value="unauthorized_snapshot_created">unauthorized_snapshot_created (Snapshot manual não
+                      autorizado)</option>
                     <option value="bucket_public_write">bucket_public_write (Bucket com escrita pública)</option>
-                    <option value="bucket_unauthorized_public_read">bucket_unauthorized_public_read (Bucket público não autorizado)</option>
-                    <option value="iam_sudden_admin_role_escalation">iam_sudden_admin_role_escalation (Escalada repentina de role ADMIN)</option>
-                    <option value="iam_sudden_critical_role_escalation">iam_sudden_critical_role_escalation (Escalada repentina de outras roles críticas)</option>
+                    <option value="bucket_unauthorized_public_read">bucket_unauthorized_public_read (Bucket público não
+                      autorizado)</option>
+                    <option value="iam_sudden_admin_role_escalation">iam_sudden_admin_role_escalation (Escalada
+                      repentina de role ADMIN)</option>
+                    <option value="iam_sudden_critical_role_escalation">iam_sudden_critical_role_escalation (Escalada
+                      repentina de outras roles críticas)</option>
                     <option value="sa_user_keys_gt">sa_user_keys_gt (Chaves JSON USER_MANAGED &gt; X)</option>
                     <option value="critical_quota_drift">critical_quota_drift (Violação de tetos de cota)</option>
                   </select>
@@ -579,13 +585,17 @@
                   <label>Ação Automática do Disjuntor</label>
                   <select id="newRuleAction">
                     <option value="ALERT_ONLY">ALERT_ONLY (Apenas alerta)</option>
-                    <option value="DISABLE_SA_AND_KEYS">DISABLE_SA_AND_KEYS (Desativar Chave JSON + Service Account)</option>
-                    <option value="STRIP_SA_ESCALATED_ROLES">STRIP_SA_ESCALATED_ROLES (Remover Roles Escaladas da SA)</option>
+                    <option value="DISABLE_SA_AND_KEYS">DISABLE_SA_AND_KEYS (Desativar Chave JSON + Service Account)
+                    </option>
+                    <option value="STRIP_SA_ESCALATED_ROLES">STRIP_SA_ESCALATED_ROLES (Remover Roles Escaladas da SA)
+                    </option>
                     <option value="DISABLE_API">DISABLE_API (Desligar API)</option>
                     <option value="STOP_VM">STOP_VM (Desligar VM)</option>
                     <option value="DISABLE_FIREWALL_RULE">DISABLE_FIREWALL_RULE (Desativar Regra de Firewall)</option>
-                    <option value="BLOCK_UNAUTHORIZED_SNAPSHOT">BLOCK_UNAUTHORIZED_SNAPSHOT (Excluir Snapshot + Trava IAM Deny)</option>
-                    <option value="LOCK_SNAPSHOT_GENERATION">LOCK_SNAPSHOT_GENERATION (Ativar Trava IAM Deny de Snapshots)</option>
+                    <option value="BLOCK_UNAUTHORIZED_SNAPSHOT">BLOCK_UNAUTHORIZED_SNAPSHOT (Excluir Snapshot + Trava
+                      IAM Deny)</option>
+                    <option value="LOCK_SNAPSHOT_GENERATION">LOCK_SNAPSHOT_GENERATION (Ativar Trava IAM Deny de
+                      Snapshots)</option>
                     <option value="CLOSE_BUCKET_PUBLIC">CLOSE_BUCKET_PUBLIC (Trancar Bucket + PAP)</option>
                     <option value="DELETE_SA_USER_KEYS">DELETE_SA_USER_KEYS (Revogar Chaves JSON da SA)</option>
                     <option value="REAPPLY_QUOTA_CAP">REAPPLY_QUOTA_CAP (Reaplicar Hard Cap de Cota)</option>
@@ -594,7 +604,8 @@
               </div>
               <div class="form-group">
                 <label>Parâmetros JSON</label>
-                <textarea id="newRuleParams">{"services": ["storage.googleapis.com"], "max_requests_15m": 5000}</textarea>
+                <textarea
+                  id="newRuleParams">{"services": ["storage.googleapis.com"], "max_requests_15m": 5000}</textarea>
               </div>
               <div class="form-group">
                 <label>Descrição Operacional</label>
@@ -611,7 +622,8 @@
               <div class="panel-kicker">PARÂMETROS GLOBAIS &amp; IA LOCAL</div>
               <h2 class="panel-title">Ollama Gemma 4, Baselines do Projeto &amp; Webhooks</h2>
             </div>
-            <button class="btn btn-sm" onclick="adoptCurrentProjectBaseline()" title="Adota as VMs, snapshots e roles IAM atuais do seu projeto GCP como baseline inicial">
+            <button class="btn btn-sm" onclick="adoptCurrentProjectBaseline()"
+              title="Adota as VMs, snapshots e roles IAM atuais do seu projeto GCP como baseline inicial">
               Importar Baseline Atual do Projeto
             </button>
           </div>
@@ -641,6 +653,82 @@
           <div class="form-group">
             <label>Webhook de Notificação (Slack / Google Chat / Discord)</label>
             <input type="text" id="cfgWebhook" placeholder="https://hooks.slack.com/services/..." />
+          </div>
+
+          <div class="row-card" style="margin: 16px 0; padding: 16px;">
+            <div class="row-top" style="margin-bottom: 10px;">
+              <div>
+                <div class="panel-kicker">NOTIFICAÇÕES POR E-MAIL (SMTP)</div>
+                <strong style="font-size: 14.5px;">Alertas, Acionamento e Desacionamento de Disjuntores</strong>
+              </div>
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; font-weight:600;">
+                <input type="checkbox" id="cfgEmailEnabled" style="width:17px; height:17px;" />
+                <span>Ativar E-mail</span>
+              </label>
+            </div>
+
+            <div style="display:flex; gap:14px; flex-wrap:wrap; margin-bottom:12px; font-size:12.5px; color:var(--text-2);">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="cfgEmailOnAlert" style="width:15px; height:15px;" checked />
+                <span>Alerta acionado</span>
+              </label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="cfgEmailOnTrip" style="width:15px; height:15px;" checked />
+                <span>Disjuntor acionado (OFF)</span>
+              </label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="cfgEmailOnUntrip" style="width:15px; height:15px;" checked />
+                <span>Disjuntor desacionado (ON)</span>
+              </label>
+            </div>
+
+            <div class="wiz-chip-row" style="margin-bottom:12px;">
+              <button type="button" class="wiz-chip" onclick="applySmtpPreset('smtp.gmail.com', 587, true)">Preset: Gmail (587)</button>
+              <button type="button" class="wiz-chip" onclick="applySmtpPreset('smtp.office365.com', 587, true)">Preset: Microsoft 365 (587)</button>
+              <button type="button" class="wiz-chip" onclick="applySmtpPreset('email-smtp.us-east-1.amazonaws.com', 587, true)">Preset: AWS SES (587)</button>
+              <button type="button" class="wiz-chip" onclick="applySmtpPreset('smtp.sendgrid.net', 587, true)">Preset: SendGrid (587)</button>
+            </div>
+
+            <div class="form-grid">
+              <div class="form-group">
+                <label>Servidor SMTP (Host)</label>
+                <input type="text" id="cfgSmtpHost" placeholder="smtp.gmail.com" />
+              </div>
+              <div class="form-group">
+                <label>Porta &amp; TLS</label>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <input type="number" id="cfgSmtpPort" min="1" max="65535" placeholder="587" style="max-width:110px;" />
+                  <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:12.5px; white-space:nowrap;">
+                    <input type="checkbox" id="cfgSmtpTls" style="width:15px; height:15px;" checked />
+                    <span>STARTTLS / SSL</span>
+                  </label>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>Usuário SMTP</label>
+                <input type="text" id="cfgSmtpUser" placeholder="seu-email@gmail.com" autocomplete="off" />
+              </div>
+              <div class="form-group">
+                <label>
+                  Senha / App Password
+                  <span id="lblSmtpPwdStatus" class="code-dim" style="margin-left:6px; display:none;">Configurada ✓</span>
+                </label>
+                <input type="password" id="cfgSmtpPassword" placeholder="Deixe em branco para manter a senha salva" autocomplete="new-password" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>Remetente (From)</label>
+              <input type="text" id="cfgSmtpFrom" placeholder="GCP Circuit Breaker <seu-email@gmail.com>" />
+            </div>
+            <div class="form-group" style="margin-bottom:10px;">
+              <label>Destinatários dos Alertas (e-mails separados por vírgula)</label>
+              <input type="text" id="cfgEmailRecipients" placeholder="secops@empresa.com, admin@empresa.com" />
+            </div>
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" id="btnTestEmail" onclick="sendTestEmailNow()">Enviar E-mail de Teste</button>
+              <span style="font-size:11.5px; color:var(--text-3);">No Gmail, utilize uma Senha de App (16 caracteres) da Conta Google.</span>
+            </div>
           </div>
           <div class="form-group">
             <label>Baseline de VMs Conhecidas (separadas por vírgula)</label>
@@ -727,7 +815,7 @@
   </footer>
 
   <div id="toast" class="toast"></div>
-  <script src="./app.js?v=20261214wizard"></script>
+  <script src="./app.js?v=20261214email"></script>
 </body>
 
 </html>
