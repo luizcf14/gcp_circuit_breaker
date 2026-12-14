@@ -17,11 +17,8 @@ QUOTA_SERVICES = [
     "compute.googleapis.com",
     "run.googleapis.com",
     "bigquery.googleapis.com",
-    "earthengine.googleapis.com",
     "generativelanguage.googleapis.com",
     "aiplatform.googleapis.com",
-    "maps-backend.googleapis.com",
-    "geocoding-backend.googleapis.com",
 ]
 
 
@@ -102,16 +99,16 @@ async def collect_quotas_and_iam(
             **_find_limit("compute.googleapis.com", "compute.googleapis.com/gpus_all_regions", "1/{project}"),
         },
         {
-            "label": "Cloud Run — GPUs L4 (europe-west4)",
+            "label": "Cloud Run — Alocação de GPUs L4 (us-central1)",
             "service": "run.googleapis.com",
             "metric": "run.googleapis.com/nvidia_l4_gpu_allocation_no_zonal_redundancy",
             "unit": "1/min/{project}/{region}",
-            "scope": "europe-west4",
+            "scope": "us-central1",
             **_find_limit(
                 "run.googleapis.com",
                 "run.googleapis.com/nvidia_l4_gpu_allocation_no_zonal_redundancy",
                 "1/min/{project}/{region}",
-                region="europe-west4",
+                region="us-central1",
             ),
         },
         {
@@ -121,14 +118,6 @@ async def collect_quotas_and_iam(
             "unit": "1/d/{project}",
             "scope": "global",
             **_find_limit("bigquery.googleapis.com", "bigquery.googleapis.com/quota/query/usage", "1/d/{project}"),
-        },
-        {
-            "label": "Earth Engine — EECU Diário (segundos)",
-            "service": "earthengine.googleapis.com",
-            "metric": "earthengine.googleapis.com/daily_eecu_usage_time",
-            "unit": "1/d/{project}",
-            "scope": "global",
-            **_find_limit("earthengine.googleapis.com", "earthengine.googleapis.com/daily_eecu_usage_time", "1/d/{project}"),
         },
         {
             "label": "Gemini API — Generate Requests / Dia / Modelo",
@@ -154,22 +143,6 @@ async def collect_quotas_and_iam(
                 "1/min/{project}/{region}",
             ),
         },
-        {
-            "label": "Maps 2D — Requisições / Dia",
-            "service": "maps-backend.googleapis.com",
-            "metric": "maps-backend.googleapis.com/billable_default",
-            "unit": "1/d/{project}",
-            "scope": "global",
-            **_find_limit("maps-backend.googleapis.com", "maps-backend.googleapis.com/billable_default", "1/d/{project}"),
-        },
-        {
-            "label": "Geocoding — Requisições / Dia",
-            "service": "geocoding-backend.googleapis.com",
-            "metric": "geocoding-backend.googleapis.com/billable_default",
-            "unit": "1/d/{project}",
-            "scope": "global",
-            **_find_limit("geocoding-backend.googleapis.com", "geocoding-backend.googleapis.com/billable_default", "1/d/{project}"),
-        },
     ]
 
     v_pred_url = (
@@ -194,13 +167,13 @@ async def collect_quotas_and_iam(
                     vertex_has_ov = has_ov
 
     key_quotas.insert(
-        5,
+        4,
         {
             "label": "Vertex AI — Online Prediction (us-central1 / min)",
             "service": "aiplatform.googleapis.com",
             "metric": "aiplatform.googleapis.com/online_prediction_requests",
             "unit": "1/min/{project}/{region}",
-            "scope": "us-central1 (outras=0)",
+            "scope": "us-central1",
             "effective": vertex_usc1_eff,
             "default": 30000,
             "has_override": vertex_has_ov,
@@ -276,7 +249,7 @@ async def collect_quotas_and_iam(
                     if (
                         not actor_email
                         or ".svc.id.goog[" in actor_email
-                        or actor_email == "earth-engine-public-apps@appspot.gserviceaccount.com"
+                        or actor_email.endswith("@appspot.gserviceaccount.com") and actor_email.startswith("earth-engine-")
                         or _is_google_internal_agent(actor_email)
                         or (actor_email == target_email and is_disabled)
                     ):

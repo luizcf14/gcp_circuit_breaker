@@ -185,7 +185,10 @@
             <span class="busbar-code">BUS-03</span>
             <h2 class="busbar-title">Relés Automáticos de Desarme (Gatilhos de Proteção)</h2>
           </div>
-          <span class="busbar-meta">Ative ou desative individualmente cada gatilho automático do disjuntor</span>
+          <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+            <span class="busbar-meta">Ative, edite ou crie novos gatilhos automáticos</span>
+            <button class="btn btn-white btn-sm" onclick="openRuleWizard()">+ Criar Relé (Wizard)</button>
+          </div>
         </div>
         <div id="rulesBreakerBoard" class="breaker-grid"></div>
       </div>
@@ -513,98 +516,104 @@
           <div class="panel-header">
             <div>
               <div class="panel-kicker">MOTOR DETERMINÍSTICO</div>
-              <h2 class="panel-title">Configuração Detalhada de Relés &amp; Regras</h2>
+              <h2 class="panel-title">Relés Configurados &amp; Assistente de Regras</h2>
             </div>
+            <button class="btn btn-white btn-sm" onclick="openRuleWizard()">+ Novo Relé (Wizard Guiado)</button>
           </div>
           <div id="rulesConfigList"></div>
 
-          <hr style="border: none; border-top: 1px solid var(--border); margin: 20px 0;" />
-          <div class="panel-kicker">EDITOR DE RELÉ</div>
-          <h3 class="panel-title" style="margin-bottom: 14px;">Criar ou Atualizar Regra de Desarme</h3>
-          <div class="form-grid">
-            <div class="form-group">
-              <label>Identificador (ID)</label>
-              <input type="text" id="newRuleId" placeholder="ex.: rule_custom_storage_spike" />
+          <details style="margin-top: 20px; border-top: 1px solid var(--border); padding-top: 16px;">
+            <summary style="cursor: pointer; font-family: var(--font-mono); font-size: 12.5px; color: var(--text-2); font-weight: 600;">
+              Modo Avançado — Editor Manual de Regra (JSON)
+            </summary>
+            <div style="margin-top: 14px;">
+              <div class="form-grid">
+                <div class="form-group">
+                  <label>Identificador (ID)</label>
+                  <input type="text" id="newRuleId" placeholder="ex.: rule_custom_storage_spike" />
+                </div>
+                <div class="form-group">
+                  <label>Título da Regra</label>
+                  <input type="text" id="newRuleName" placeholder="ex.: Surto na API do Cloud Storage" />
+                </div>
+                <div class="form-group">
+                  <label>Domínio</label>
+                  <select id="newRuleCat">
+                    <option value="APIS">APIS</option>
+                    <option value="VMS">VMS</option>
+                    <option value="SNAPSHOTS">SNAPSHOTS</option>
+                    <option value="BUCKETS">BUCKETS</option>
+                    <option value="QUOTAS">QUOTAS</option>
+                    <option value="IAM">IAM</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>Condição Monitorada</label>
+                  <select id="newRuleType">
+                    <option value="api_requests_15m_gt">api_requests_15m_gt (Consumo de APIs em 15m)</option>
+                    <option value="any_api_requests_15m_gt">any_api_requests_15m_gt (Qualquer API acima de X req/15m)</option>
+                    <option value="api_4xx_15m_gt">api_4xx_15m_gt (Erros 4xx/403 acima de X em 15m)</option>
+                    <option value="forbidden_api_enabled">forbidden_api_enabled (API proibida habilitada)</option>
+                    <option value="unknown_vm_running">unknown_vm_running (VM fora da baseline)</option>
+                    <option value="vm_has_gpu">vm_has_gpu (VM GCE com GPU)</option>
+                    <option value="dangerous_firewall_rule">dangerous_firewall_rule (Firewall VPC aberto)</option>
+                    <option value="unauthorized_snapshot_created">unauthorized_snapshot_created (Snapshot manual não autorizado)</option>
+                    <option value="bucket_public_write">bucket_public_write (Bucket com escrita pública)</option>
+                    <option value="bucket_unauthorized_public_read">bucket_unauthorized_public_read (Bucket público não autorizado)</option>
+                    <option value="iam_sudden_admin_role_escalation">iam_sudden_admin_role_escalation (Escalada repentina de role ADMIN)</option>
+                    <option value="iam_sudden_critical_role_escalation">iam_sudden_critical_role_escalation (Escalada repentina de outras roles críticas)</option>
+                    <option value="sa_user_keys_gt">sa_user_keys_gt (Chaves JSON USER_MANAGED &gt; X)</option>
+                    <option value="critical_quota_drift">critical_quota_drift (Violação de tetos de cota)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>Severidade</label>
+                  <select id="newRuleSev">
+                    <option value="CRITICAL">CRITICAL</option>
+                    <option value="HIGH">HIGH</option>
+                    <option value="WARNING">WARNING</option>
+                    <option value="MEDIUM">MEDIUM</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>Ação Automática do Disjuntor</label>
+                  <select id="newRuleAction">
+                    <option value="ALERT_ONLY">ALERT_ONLY (Apenas alerta)</option>
+                    <option value="DISABLE_SA_AND_KEYS">DISABLE_SA_AND_KEYS (Desativar Chave JSON + Service Account)</option>
+                    <option value="STRIP_SA_ESCALATED_ROLES">STRIP_SA_ESCALATED_ROLES (Remover Roles Escaladas da SA)</option>
+                    <option value="DISABLE_API">DISABLE_API (Desligar API)</option>
+                    <option value="STOP_VM">STOP_VM (Desligar VM)</option>
+                    <option value="DISABLE_FIREWALL_RULE">DISABLE_FIREWALL_RULE (Desativar Regra de Firewall)</option>
+                    <option value="BLOCK_UNAUTHORIZED_SNAPSHOT">BLOCK_UNAUTHORIZED_SNAPSHOT (Excluir Snapshot + Trava IAM Deny)</option>
+                    <option value="LOCK_SNAPSHOT_GENERATION">LOCK_SNAPSHOT_GENERATION (Ativar Trava IAM Deny de Snapshots)</option>
+                    <option value="CLOSE_BUCKET_PUBLIC">CLOSE_BUCKET_PUBLIC (Trancar Bucket + PAP)</option>
+                    <option value="DELETE_SA_USER_KEYS">DELETE_SA_USER_KEYS (Revogar Chaves JSON da SA)</option>
+                    <option value="REAPPLY_QUOTA_CAP">REAPPLY_QUOTA_CAP (Reaplicar Hard Cap de Cota)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>Parâmetros JSON</label>
+                <textarea id="newRuleParams">{"services": ["storage.googleapis.com"], "max_requests_15m": 5000}</textarea>
+              </div>
+              <div class="form-group">
+                <label>Descrição Operacional</label>
+                <input type="text" id="newRuleDesc" placeholder="Objetivo e critério de desarme desta regra..." />
+              </div>
+              <button class="btn btn-white" onclick="saveCustomRule()">Salvar Regra (JSON)</button>
             </div>
-            <div class="form-group">
-              <label>Título da Regra</label>
-              <input type="text" id="newRuleName" placeholder="ex.: Surto na API do Cloud Storage" />
-            </div>
-            <div class="form-group">
-              <label>Domínio</label>
-              <select id="newRuleCat">
-                <option value="APIS">APIS</option>
-                <option value="VMS">VMS</option>
-                <option value="SNAPSHOTS">SNAPSHOTS</option>
-                <option value="BUCKETS">BUCKETS</option>
-                <option value="QUOTAS">QUOTAS</option>
-                <option value="IAM">IAM</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Condição Monitorada</label>
-              <select id="newRuleType">
-                <option value="api_requests_15m_gt">api_requests_15m_gt (Consumo de APIs em 15m)</option>
-                <option value="any_api_requests_15m_gt">any_api_requests_15m_gt (Qualquer API acima de X req/15m)
-                </option>
-                <option value="api_4xx_15m_gt">api_4xx_15m_gt (Erros 4xx/403 acima de X em 15m)</option>
-                <option value="forbidden_api_enabled">forbidden_api_enabled (API proibida habilitada)</option>
-                <option value="unknown_vm_running">unknown_vm_running (VM fora da baseline)</option>
-                <option value="vm_has_gpu">vm_has_gpu (VM GCE com GPU)</option>
-                <option value="unauthorized_snapshot_created">unauthorized_snapshot_created (Snapshot manual não
-                  autorizado)</option>
-                <option value="bucket_public_write">bucket_public_write (Bucket com escrita pública)</option>
-                <option value="bucket_unauthorized_public_read">bucket_unauthorized_public_read (Bucket público não
-                  autorizado)</option>
-                <option value="iam_sudden_admin_role_escalation">iam_sudden_admin_role_escalation (Escalada repentina de role ADMIN em qualquer chave/SA)</option>
-                <option value="iam_sudden_critical_role_escalation">iam_sudden_critical_role_escalation (Escalada repentina de outras roles críticas em qualquer chave/SA)</option>
-                <option value="sa_user_keys_gt">sa_user_keys_gt (Chaves JSON USER_MANAGED &gt; X)</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Severidade</label>
-              <select id="newRuleSev">
-                <option value="CRITICAL">CRITICAL</option>
-                <option value="HIGH">HIGH</option>
-                <option value="WARNING">WARNING</option>
-                <option value="MEDIUM">MEDIUM</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label>Ação Automática do Disjuntor</label>
-              <select id="newRuleAction">
-                <option value="ALERT_ONLY">ALERT_ONLY (Apenas alerta)</option>
-                <option value="DISABLE_SA_AND_KEYS">DISABLE_SA_AND_KEYS (Desativar Chave JSON + Service Account)</option>
-                <option value="STRIP_SA_ESCALATED_ROLES">STRIP_SA_ESCALATED_ROLES (Remover Roles Escaladas da SA)</option>
-                <option value="DISABLE_API">DISABLE_API (Desligar API)</option>
-                <option value="STOP_VM">STOP_VM (Desligar VM)</option>
-                <option value="BLOCK_UNAUTHORIZED_SNAPSHOT">BLOCK_UNAUTHORIZED_SNAPSHOT (Excluir Snapshot + Trava IAM
-                  Deny)</option>
-                <option value="LOCK_SNAPSHOT_GENERATION">LOCK_SNAPSHOT_GENERATION (Ativar Trava IAM Deny de Snapshots)
-                </option>
-                <option value="CLOSE_BUCKET_PUBLIC">CLOSE_BUCKET_PUBLIC (Trancar Bucket + PAP)</option>
-                <option value="DELETE_SA_USER_KEYS">DELETE_SA_USER_KEYS (Revogar Chaves JSON da SA)</option>
-                <option value="REAPPLY_QUOTA_CAP">REAPPLY_QUOTA_CAP (Reaplicar Hard Cap de Cota)</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-group">
-            <label>Parâmetros JSON</label>
-            <textarea id="newRuleParams">{"services": ["storage.googleapis.com"], "max_requests_15m": 5000}</textarea>
-          </div>
-          <div class="form-group">
-            <label>Descrição Operacional</label>
-            <input type="text" id="newRuleDesc" placeholder="Objetivo e critério de desarme desta regra..." />
-          </div>
-          <button class="btn btn-white" onclick="saveCustomRule()">Salvar Regra</button>
+          </details>
         </div>
 
         <div class="panel">
           <div class="panel-header">
             <div>
               <div class="panel-kicker">PARÂMETROS GLOBAIS &amp; IA LOCAL</div>
-              <h2 class="panel-title">Ollama Gemma 4 24B, Baselines &amp; Webhooks</h2>
+              <h2 class="panel-title">Ollama Gemma 4, Baselines do Projeto &amp; Webhooks</h2>
             </div>
+            <button class="btn btn-sm" onclick="adoptCurrentProjectBaseline()" title="Adota as VMs, snapshots e roles IAM atuais do seu projeto GCP como baseline inicial">
+              Importar Baseline Atual do Projeto
+            </button>
           </div>
           <div class="form-group">
             <label>Endpoint do Servidor Ollama Local</label>
@@ -691,6 +700,25 @@
     </div>
   </div>
 
+  <!-- Modal Wizard Guiado de Criação e Edição de Relés (4 Passos) -->
+  <div id="ruleWizardModal" class="modal-backdrop" onclick="if(event.target===this) closeRuleWizard()">
+    <div class="modal-card modal-wide">
+      <div class="modal-wide-header">
+        <div>
+          <div class="modal-kicker" id="wizKicker">ASSISTENTE GUIADO DE CRIAÇÃO DE RELÉ</div>
+          <div class="modal-title" id="wizTitle" style="margin-bottom:4px;">Novo Relé de Proteção</div>
+          <div id="wizSubtitle" style="font-size:13.5px; color:var(--text-2);">
+            Configure um gatilho automático passo a passo sem precisar escrever JSON.
+          </div>
+        </div>
+        <button class="btn btn-sm" onclick="closeRuleWizard()">Fechar (Esc)</button>
+      </div>
+      <div class="wiz-steps" id="wizStepsBar"></div>
+      <div class="modal-wide-body" id="wizBody"></div>
+      <div class="wiz-footer" id="wizFooter"></div>
+    </div>
+  </div>
+
   <footer class="site-footer">
     <div class="footer-inner">
       <span>GCP Circuit Breaker &bull; <span id="lblFooterProject">Google Cloud</span></span>
@@ -699,7 +727,7 @@
   </footer>
 
   <div id="toast" class="toast"></div>
-  <script src="./app.js?v=20261214chat"></script>
+  <script src="./app.js?v=20261214wizard"></script>
 </body>
 
 </html>

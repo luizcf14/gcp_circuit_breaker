@@ -107,7 +107,7 @@ def init_db() -> None:
                 (key, json.dumps(val, ensure_ascii=False), now),
             )
 
-        # Remove regras legadas substituídas por relés granulares e universais
+        # Remove regras legadas anteriores para manter apenas o conjunto universal
         conn.execute(
             """
             DELETE FROM rules
@@ -124,16 +124,22 @@ def init_db() -> None:
             UPDATE alerts
             SET acknowledged = 1
             WHERE acknowledged = 0
-              AND rule_id IN ('rule_sa_user_managed_keys', 'rule_cloudbuild_privesc_roles')
+              AND rule_id IN (
+                  'rule_sa_user_managed_keys',
+                  'rule_cloudbuild_privesc_roles'
+              )
             """
         )
 
         for rule in DEFAULT_RULES:
             conn.execute(
                 """
-                INSERT OR IGNORE INTO rules
+                INSERT INTO rules
                 (id, name, description, category, rule_type, params_json, severity, action, enabled, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    description = excluded.description
                 """,
                 (
                     rule["id"],
@@ -153,16 +159,8 @@ def init_db() -> None:
             """
             UPDATE alerts
             SET rule_id = 'rule_forbidden_cloudbuild',
-                rule_name = 'API Bloqueada Ativa — Cloud Build'
+                rule_name = 'Ativação Não Autorizada — Cloud Build'
             WHERE rule_id = 'rule_forbidden_api_enabled' AND target_resource = 'cloudbuild.googleapis.com'
-            """
-        )
-        conn.execute(
-            """
-            UPDATE alerts
-            SET rule_id = 'rule_forbidden_airquality',
-                rule_name = 'API Bloqueada Ativa — Air Quality API'
-            WHERE rule_id = 'rule_forbidden_api_enabled' AND target_resource = 'airquality.googleapis.com'
             """
         )
         conn.execute(

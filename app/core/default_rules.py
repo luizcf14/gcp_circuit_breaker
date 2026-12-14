@@ -1,4 +1,4 @@
-"""Catálogo inicial de relés determinísticos (editáveis pela interface web)."""
+"""Catálogo padrão universal de relés determinísticos para projetos Google Cloud (editáveis via Wizard/UI)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from typing import Any
 DEFAULT_RULES: list[dict[str, Any]] = [
     {
         "id": "rule_public_bucket_write",
-        "name": "Escrita Pública Anônima em Bucket GCS",
-        "description": "Dispara imediatamente se qualquer bucket tiver allUsers ou allAuthenticatedUsers com permissão de escrita/admin (ex.: objectCreator, objectAdmin, legacyBucketWriter).",
+        "name": "Escrita Pública Anônima em Bucket Cloud Storage",
+        "description": "Dispara imediatamente se qualquer bucket conceder permissão de escrita ou administração para allUsers ou allAuthenticatedUsers (ex.: objectCreator, objectAdmin, legacyBucketWriter).",
         "category": "BUCKETS",
         "rule_type": "bucket_public_write",
         "params": {},
@@ -19,7 +19,7 @@ DEFAULT_RULES: list[dict[str, Any]] = [
     {
         "id": "rule_unauthorized_public_bucket_read",
         "name": "Bucket Público Fora da Lista Autorizada",
-        "description": "Detecta qualquer bucket fora de allowed_public_read_buckets exposto para allUsers ou allAuthenticatedUsers.",
+        "description": "Detecta qualquer bucket exposto publicamente (allUsers / allAuthenticatedUsers) que não esteja declarado na lista de buckets públicos autorizados do projeto.",
         "category": "BUCKETS",
         "rule_type": "bucket_unauthorized_public_read",
         "params": {},
@@ -29,8 +29,8 @@ DEFAULT_RULES: list[dict[str, Any]] = [
     },
     {
         "id": "rule_unknown_vm",
-        "name": "Criação de VM Não Reconhecida na Baseline",
-        "description": "Detecta instâncias Compute Engine em execução fora da baseline aprovada e desliga a VM.",
+        "name": "Instância Compute Engine Fora da Baseline",
+        "description": "Detecta máquinas virtuais em execução (RUNNING) que não constam na baseline de instâncias conhecidas do projeto e aciona o desligamento preventivo.",
         "category": "VMS",
         "rule_type": "unknown_vm_running",
         "params": {},
@@ -40,8 +40,8 @@ DEFAULT_RULES: list[dict[str, Any]] = [
     },
     {
         "id": "rule_vm_gpu_attached",
-        "name": "VM Compute Engine com GPU Anexada",
-        "description": "O projeto não utiliza GPUs no Compute Engine (apenas Cloud Run/Vertex us-central1). Qualquer VM GCE com acelerador GPU é tratada como mineração/abuso.",
+        "name": "Instância Compute Engine com GPU Anexada",
+        "description": "Detecta instâncias Compute Engine em execução com aceleradores GPU anexados para prevenir mineração não autorizada (cryptojacking) ou custos elevados inesperados.",
         "category": "VMS",
         "rule_type": "vm_has_gpu",
         "params": {},
@@ -51,8 +51,8 @@ DEFAULT_RULES: list[dict[str, Any]] = [
     },
     {
         "id": "rule_unauthorized_snapshot",
-        "name": "Geração de Snapshot de Disco Não Autorizado",
-        "description": "Gera WARNING imediato e bloqueia a geração de snapshots (exclui o snapshot intruso e aplica trava IAM v2 Deny Policy em disks.createSnapshot) caso não pertença às agendas de backup ou à lista autorizada.",
+        "name": "Geração Manual de Snapshot de Disco Não Autorizado",
+        "description": "Gera WARNING imediato e bloqueia a criação manual de snapshots fora das políticas agendadas de backup (exclui o snapshot não autorizado e ativa trava IAM v2 Deny Policy contra clonagem de discos).",
         "category": "SNAPSHOTS",
         "rule_type": "unauthorized_snapshot_created",
         "params": {"allow_auto_scheduled": True},
@@ -77,7 +77,7 @@ DEFAULT_RULES: list[dict[str, Any]] = [
     {
         "id": "rule_iam_sudden_critical_role_escalation",
         "name": "Escalada Repentina de Outras Roles Críticas (Todas as Chaves / SAs)",
-        "description": "Monitora todas as chaves e Service Accounts quanto à escalada repentina de outras roles críticas/sensíveis fora da baseline aprovada (ex.: TokenCreator, serviceAccountUser/actAs, SecretAccessor, Storage, BigQuery, Vertex AI). Apenas alerta sem desativar a chave.",
+        "description": "Monitora todas as chaves e Service Accounts quanto à adição repentina de outras roles sensíveis fora da baseline aprovada (ex.: TokenCreator, serviceAccountUser/actAs, SecretAccessor, Storage, BigQuery, Vertex AI). Apenas alerta sem desativar a chave.",
         "category": "IAM",
         "rule_type": "iam_sudden_critical_role_escalation",
         "params": {
@@ -90,8 +90,8 @@ DEFAULT_RULES: list[dict[str, Any]] = [
     },
     {
         "id": "rule_firewall_open_all_or_db",
-        "name": "Regressão de Firewall VPC (0.0.0.0/0 em All ou Bancos)",
-        "description": "Detecta regra de firewall INGRESS habilitada para 0.0.0.0/0 com IPProtocol=all ou portas críticas de banco (5432, 3306, 6379, 27017).",
+        "name": "Firewall VPC Aberto para Internet (All Ports ou Bancos)",
+        "description": "Detecta regras de firewall INGRESS habilitadas para 0.0.0.0/0 com IPProtocol=all ou expondo portas críticas de banco de dados e gerência (5432, 3306, 6379, 27017, 3389).",
         "category": "VMS",
         "rule_type": "dangerous_firewall_rule",
         "params": {"blocked_public_ports": ["5432", "3306", "6379", "27017", "3389"]},
@@ -102,7 +102,7 @@ DEFAULT_RULES: list[dict[str, Any]] = [
     {
         "id": "rule_api_spike_vertex",
         "name": "Surto de Consumo — Vertex AI (aiplatform.googleapis.com)",
-        "description": "Dispara se aiplatform.googleapis.com exceder o volume esperado de requisições na janela de 15 minutos.",
+        "description": "Proteção contra LLM-Jacking: dispara e desliga a API caso aiplatform.googleapis.com ultrapasse o teto configurado de requisições em 15 minutos.",
         "category": "APIS",
         "rule_type": "api_requests_15m_gt",
         "params": {
@@ -116,12 +116,12 @@ DEFAULT_RULES: list[dict[str, Any]] = [
     {
         "id": "rule_api_spike_gemini",
         "name": "Surto de Consumo — Gemini API (generativelanguage.googleapis.com)",
-        "description": "Dispara se generativelanguage.googleapis.com exceder o volume esperado de requisições na janela de 15 minutos.",
+        "description": "Proteção contra LLM-Jacking: dispara e desliga a API caso generativelanguage.googleapis.com ultrapasse o teto configurado de requisições em 15 minutos.",
         "category": "APIS",
         "rule_type": "api_requests_15m_gt",
         "params": {
             "services": ["generativelanguage.googleapis.com"],
-            "max_requests_15m": 450,
+            "max_requests_15m": 500,
         },
         "severity": "CRITICAL",
         "action": "DISABLE_API",
@@ -130,7 +130,7 @@ DEFAULT_RULES: list[dict[str, Any]] = [
     {
         "id": "rule_api_spike_any",
         "name": "Anomalia Global de Requisições por API (15 min)",
-        "description": "Alerta quando qualquer API individual no projeto ultrapassa 15.000 chamadas em 15 minutos.",
+        "description": "Alerta quando qualquer API individual habilitada no projeto ultrapassa o volume global esperado de chamadas em uma janela de 15 minutos.",
         "category": "APIS",
         "rule_type": "any_api_requests_15m_gt",
         "params": {"max_requests_15m": 15000},
@@ -141,7 +141,7 @@ DEFAULT_RULES: list[dict[str, Any]] = [
     {
         "id": "rule_api_auth_error_storm",
         "name": "Tempestade de Erros 4xx/403 (Enumeração de Credenciais)",
-        "description": "Detecta varredura/teste de chaves vazadas quando uma API acumula mais de 250 erros 4xx em 15 minutos.",
+        "description": "Detecta possível varredura de permissões ou teste de credenciais vazadas quando uma API acumula excesso de respostas 4xx/403 em 15 minutos.",
         "category": "APIS",
         "rule_type": "api_4xx_15m_gt",
         "params": {"max_4xx_15m": 250},
@@ -151,8 +151,8 @@ DEFAULT_RULES: list[dict[str, Any]] = [
     },
     {
         "id": "rule_forbidden_cloudbuild",
-        "name": "API Bloqueada Ativa — Cloud Build",
-        "description": "Monitora exclusivamente cloudbuild.googleapis.com e alerta/secciona caso esteja habilitada sem janela de deploy aprovada.",
+        "name": "Ativação Não Autorizada — Cloud Build",
+        "description": "Monitora cloudbuild.googleapis.com caso o serviço esteja marcado para permanecer desligado fora de janelas de deploy, prevenindo abuso de pipelines para escalada.",
         "category": "APIS",
         "rule_type": "forbidden_api_enabled",
         "params": {"services": ["cloudbuild.googleapis.com"]},
@@ -161,39 +161,28 @@ DEFAULT_RULES: list[dict[str, Any]] = [
         "enabled": True,
     },
     {
-        "id": "rule_forbidden_airquality",
-        "name": "API Bloqueada Ativa — Air Quality API",
-        "description": "Monitora exclusivamente airquality.googleapis.com (descontinuada após o incidente) e secciona caso seja reativada.",
-        "category": "APIS",
-        "rule_type": "forbidden_api_enabled",
-        "params": {"services": ["airquality.googleapis.com"]},
-        "severity": "CRITICAL",
-        "action": "DISABLE_API",
-        "enabled": True,
-    },
-    {
         "id": "rule_forbidden_other_apis",
-        "name": "API Bloqueada Ativa — Lista Global Adicional",
-        "description": "Monitora demais APIs incluídas manualmente na lista de bloqueio global (exceto Cloud Build e Air Quality, que possuem relés próprios).",
+        "name": "Ativação de API na Lista de Bloqueio do Projeto",
+        "description": "Monitora todas as demais APIs declaradas na lista de APIs bloqueadas do projeto e desliga automaticamente qualquer serviço reativado sem autorização.",
         "category": "APIS",
         "rule_type": "forbidden_api_enabled",
-        "params": {"exclude_services": ["cloudbuild.googleapis.com", "airquality.googleapis.com"]},
+        "params": {"exclude_services": ["cloudbuild.googleapis.com"]},
         "severity": "CRITICAL",
         "action": "DISABLE_API",
         "enabled": True,
     },
     {
         "id": "rule_quota_guardrails",
-        "name": "Violação dos Tetos de Cota (Hard Caps Removidos/Elevados)",
-        "description": "Verifica continuamente se os Consumer Quota Overrides críticos (GCE GPUs=0, GCE vCPUs<=32, BigQuery<=1024 MiB/dia, Vertex Online Prediction us-central1<=6000/min) permanecem intactos.",
+        "name": "Integridade dos Tetos de Cota (Quota Hard Caps)",
+        "description": "Verifica continuamente se os tetos protetivos de cota (Consumer Quota Overrides) de Compute Engine, BigQuery, Vertex AI e Gemini API permanecem dentro dos limites máximos definidos.",
         "category": "QUOTAS",
         "rule_type": "critical_quota_drift",
         "params": {
-            "max_gce_cpus": 32,
+            "max_gce_cpus": 64,
             "max_gce_gpus": 0,
-            "max_bq_daily_mib": 1024,
+            "max_bq_daily_mib": 10240,
             "max_vertex_usc1_rpm": 6000,
-            "max_gemini_daily_rpd": 1500,
+            "max_gemini_daily_rpd": 5000,
         },
         "severity": "CRITICAL",
         "action": "REAPPLY_QUOTA_CAP",

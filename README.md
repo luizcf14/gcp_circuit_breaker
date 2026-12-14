@@ -6,7 +6,8 @@ Aplicação local de **Monitoramento Contínuo, Detecção de Intrusão (Anti-LL
 
 ## Principais Recursos
 
-- **Quadro de Disjuntores Estilo Sala de Controle (ISA-101):** seccionamento e rearme bidirecional em 1 clique para **APIs Críticas** (Vertex AI, Gemini API, Cloud Build, Compute, Storage, BigQuery), **Máquinas Virtuais** e **Relés Automáticos**.
+- **Quadro de Disjuntores Estilo Sala de Controle (ISA-101):** seccionamento e rearme bidirecional em 1 clique para **APIs Críticas** (Vertex AI, Gemini API, Cloud Build, Compute, Cloud Run, Storage, BigQuery, Secret Manager), **Máquinas Virtuais** e **Relés Automáticos**.
+- **Assistente Guiado de Criação de Relés (Wizard de 4 Passos):** crie ou ajuste regras de proteção passo a passo (modelos prontos, seleção visual de APIs/portas/limites e resumo em linguagem natural) sem precisar escrever JSON manualmente, além de importação em 1 clique da baseline atual do seu projeto GCP.
 - **Trava Anti-Clonagem de Discos (`CB-SNAP-00`):** gera alerta imediato (`WARNING`), exclui snapshots manuais não autorizados e aplica **Google Cloud IAM v2 Deny Policy** (`compute.disks.createSnapshot`) preservando agendas oficiais de backup.
 - **Vigilância Universal de Escalada Repentina de Roles IAM:** monitora todas as chaves e Service Accounts do projeto — escaladas repentinas para roles **`ADMIN` / `Owner` / `Editor`** desativam automaticamente a chave e a Service Account; outras roles críticas fora da baseline disparam alerta imediato.
 - **Inspetor Forense Linha a Linha (`L01..LN`):** ao clicar em qualquer alerta, exibe o endpoint GCP exato da coleta, o payload JSON bruto com destaque na linha da evidência e os `Cloud Audit Logs` correlacionados ao vivo.

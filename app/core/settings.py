@@ -94,9 +94,11 @@ def _load_default_settings() -> dict[str, Any]:
         ],
         "allowed_registry_locations": [
             "us-central1",
+            "us-east1",
             "southamerica-east1",
-            "europe-west4",
+            "europe-west1",
             "us",
+            "europe",
         ],
         "allowed_snapshot_schedules": [
             "default-schedule-1",

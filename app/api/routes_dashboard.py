@@ -65,6 +65,61 @@ async def api_update_settings(patch: dict[str, Any]) -> dict[str, Any]:
     return update_settings(patch)
 
 
+@router.post("/settings/adopt-baseline")
+async def api_adopt_current_baseline() -> dict[str, Any]:
+    """Importa automaticamente VMs, snapshots manuais e roles de Service Accounts do snapshot atual como baseline limpa do projeto."""
+    snap = get_latest_snapshot()
+    if not snap:
+        scan_res = await perform_scan_cycle()
+        snap = get_latest_snapshot()
+        if not snap:
+            raise HTTPException(status_code=500, detail=f"Não foi possível coletar snapshot inicial: {scan_res}")
+
+    payload = snap["payload"]
+    all_vms = sorted({v["name"] for v in payload.get("compute", {}).get("vms", []) if v.get("name")})
+    running_vms = sorted(
+        {v["name"] for v in payload.get("compute", {}).get("vms", []) if v.get("name") and v.get("status") == "RUNNING"}
+    )
+    manual_snaps = sorted(
+        {s["name"] for s in payload.get("compute", {}).get("snapshots", []) if s.get("name") and not s.get("auto_created")}
+    )
+    sched_policies = sorted(
+        {s["schedule_policy"] for s in payload.get("compute", {}).get("snapshots", []) if s.get("schedule_policy")}
+    ) or ["default-schedule-1"]
+    pub_read_buckets = sorted(
+        {
+            b["name"]
+            for b in payload.get("buckets", {}).get("buckets", [])
+            if b.get("is_public") and not b.get("public_write")
+        }
+    )
+    sa_roles_baseline = {
+        sa["email"]: sa.get("roles", [])
+        for sa in payload.get("quotas_iam", {}).get("service_accounts", [])
+        if sa.get("roles")
+    }
+
+    updated = update_settings(
+        {
+            "allowed_known_vms": all_vms,
+            "allowed_running_vms": running_vms,
+            "allowed_known_snapshots": manual_snaps,
+            "allowed_snapshot_schedules": sched_policies,
+            "allowed_public_read_buckets": pub_read_buckets,
+            "allowed_sa_roles_baseline": sa_roles_baseline,
+        }
+    )
+    return {
+        "adopted": {
+            "vms": len(all_vms),
+            "manual_snapshots": len(manual_snaps),
+            "public_read_buckets": len(pub_read_buckets),
+            "service_accounts_with_roles": len(sa_roles_baseline),
+        },
+        "settings": updated,
+    }
+
+
 @router.get("/rules")
 async def api_list_rules() -> list[dict[str, Any]]:
     return list_rules()

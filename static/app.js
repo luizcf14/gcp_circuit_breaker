@@ -95,24 +95,25 @@ function getRelaySvg(category) {
   return BREAKER_ICONS.relay_bolt;
 }
 
-// Barramento principal de APIs críticas monitoradas no Quadro de Disjuntores (BUS-01)
+// Barramento padrão universal de APIs críticas Google Cloud & IA (BUS-01)
 const CRITICAL_API_CIRCUITS = [
-  { service: "aiplatform.googleapis.com", label: "Vertex AI Platform", capNote: "Cap: 6.000 req/m (us-central1)", ref15m: 4000 },
-  { service: "generativelanguage.googleapis.com", label: "Gemini Developer API", capNote: "Cap: 30 req/m • 1.500/dia", ref15m: 450 },
-  { service: "cloudbuild.googleapis.com", label: "Cloud Build CI/CD", capNote: "SA isolada sem compute.admin", ref15m: 120 },
-  { service: "earthengine.googleapis.com", label: "Google Earth Engine", capNote: "Cap: 6.000 req/m • 172.8k EECU", ref15m: 6000 },
-  { service: "bigquery.googleapis.com", label: "BigQuery Analytics", capNote: "Cap: 1 GiB/dia • IA tokens = 0", ref15m: 300 },
-  { service: "run.googleapis.com", label: "Cloud Run Services", capNote: "Cap: máx. 2 GPUs L4 (ew4)", ref15m: 3000 },
-  { service: "compute.googleapis.com", label: "Compute Engine VMs", capNote: "Cap: 32 vCPUs • 0 GPUs", ref15m: 1500 },
-  { service: "maps-backend.googleapis.com", label: "Maps JavaScript API", capNote: "Cap: 300 req/m • 5.000/dia", ref15m: 1500 },
-  { service: "geocoding-backend.googleapis.com", label: "Geocoding API", capNote: "Cap: 120 req/m • 2.000/dia", ref15m: 600 },
-  { service: "airquality.googleapis.com", label: "Air Quality API", capNote: "Bloqueada na baseline", ref15m: 100 },
+  { service: "aiplatform.googleapis.com", label: "Vertex AI Platform", capNote: "Inferência LLM & Endpoints de IA", ref15m: 2000 },
+  { service: "generativelanguage.googleapis.com", label: "Gemini Developer API", capNote: "Modelos Generativos & Embeddings", ref15m: 500 },
+  { service: "cloudbuild.googleapis.com", label: "Cloud Build CI/CD", capNote: "Pipelines de Build & Automação", ref15m: 200 },
+  { service: "compute.googleapis.com", label: "Compute Engine", capNote: "Instâncias de VM, Discos & Rede", ref15m: 1500 },
+  { service: "run.googleapis.com", label: "Cloud Run", capNote: "Serviços & Containers Serverless", ref15m: 3000 },
+  { service: "bigquery.googleapis.com", label: "BigQuery", capNote: "Consultas Analíticas & Datasets", ref15m: 500 },
+  { service: "storage.googleapis.com", label: "Cloud Storage", capNote: "Buckets & Armazenamento de Objetos", ref15m: 3000 },
+  { service: "artifactregistry.googleapis.com", label: "Artifact Registry", capNote: "Imagens de Container & Pacotes", ref15m: 600 },
+  { service: "cloudfunctions.googleapis.com", label: "Cloud Functions", capNote: "Funções Serverless Orientadas a Eventos", ref15m: 1000 },
+  { service: "secretmanager.googleapis.com", label: "Secret Manager", capNote: "Cofre de Segredos & Credenciais", ref15m: 500 },
 ];
 
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") {
     closeBreakerModal();
     closeEvidenceModal();
+    closeRuleWizard();
   }
 });
 
@@ -424,9 +425,35 @@ function renderTopEmergencyBanner(openAlerts, latestSnapshot, latestLlm, setting
 function renderCriticalApisBoard(payload, settings, emergencySet = new Set()) {
   const apiMap = new Map((payload.apis?.apis || []).map((a) => [a.service, a]));
   const forbidden = new Set(settings?.forbidden_enabled_apis || []);
+
+  // Combina os circuitos padrão universais com quaisquer APIs adicionais bloqueadas ou monitoradas por relés customizados
+  const circuits = [...CRITICAL_API_CIRCUITS];
+  const seen = new Set(circuits.map((c) => c.service));
+  for (const svc of forbidden) {
+    if (svc && !seen.has(svc)) {
+      seen.add(svc);
+      circuits.push({ service: svc, label: svc.replace(".googleapis.com", ""), capNote: "Na lista de bloqueio do projeto", ref15m: 200 });
+    }
+  }
+  for (const r of STATE?.rules || []) {
+    if (r.enabled && r.rule_type === "api_requests_15m_gt") {
+      for (const svc of r.params?.services || []) {
+        if (svc && !seen.has(svc)) {
+          seen.add(svc);
+          circuits.push({
+            service: svc,
+            label: svc.replace(".googleapis.com", ""),
+            capNote: `Relé ativo: máx. ${fmtNum(r.params?.max_requests_15m || 1000)} req/15m`,
+            ref15m: Number(r.params?.max_requests_15m) || 1000,
+          });
+        }
+      }
+    }
+  }
+
   let energizedCount = 0;
 
-  const cardsHtml = CRITICAL_API_CIRCUITS.map((item, idx) => {
+  const cardsHtml = circuits.map((item, idx) => {
     const live = apiMap.get(item.service) || {
       service: item.service,
       enabled: false,
@@ -448,6 +475,7 @@ function renderCriticalApisBoard(payload, settings, emergencySet = new Set()) {
     const code = `CB-API-${String(idx + 1).padStart(2, "0")}`;
     const pct = isOn ? Math.min(100, Math.max(5, Math.round((live.requests_15m / item.ref15m) * 100))) : 0;
     const nextAction = isOn ? "DISABLE_API" : "ENABLE_API";
+    const noteText = forbidden.has(item.service) ? "Bloqueada fora de uso autorizado" : item.capNote;
 
     return `
       <div class="cb-card ${cardStateCls}">
@@ -479,14 +507,14 @@ function renderCriticalApisBoard(payload, settings, emergencySet = new Set()) {
           <div class="cb-bar-track">
             <div class="cb-bar-fill" style="width:${isEmerg ? 100 : isOn ? pct : 0}%;"></div>
           </div>
-          <div class="cb-note">${esc(item.capNote)}</div>
+          <div class="cb-note">${esc(noteText)}</div>
         </div>
       </div>`;
   }).join("");
 
   document.getElementById("criticalApisBoard").innerHTML = cardsHtml;
   document.getElementById("lblApiBusMeta").textContent =
-    `${energizedCount} ligadas (ON) / ${CRITICAL_API_CIRCUITS.length - energizedCount} desligadas (OFF)`;
+    `${energizedCount} ligadas (ON) / ${circuits.length - energizedCount} desligadas (OFF)`;
 }
 
 /* ==========================================================================
@@ -640,8 +668,11 @@ function renderRulesBreakerBoard(rules) {
               title: isOn ? "Desativar este relé automático" : "Armar este relé automático",
             })}
           </div>
-          <div class="cb-note" style="border-top:1px solid var(--border); padding-top:10px; margin-top:0;">
-            ${esc(r.description)}
+          <div class="cb-note" style="border-top:1px solid var(--border); padding-top:10px; margin-top:0; display:flex; flex-direction:column; gap:8px;">
+            <div>${esc(r.description)}</div>
+            <div>
+              <button class="btn btn-sm" style="padding:3px 9px; font-size:11.5px;" onclick="openRuleWizard('${escJs(r.id)}')">Configurar no Wizard</button>
+            </div>
           </div>
         </div>`;
     })
@@ -1498,13 +1529,15 @@ function renderRulesAndSettings(rules, settings) {
             <strong>${esc(r.name)}</strong>
             <span class="code-dim">${esc(r.action)}</span>
           </div>
-          <div style="display:flex; align-items:center; gap:8px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             ${renderSwitchHtml({
               isOn: Boolean(r.enabled),
               onClickJs: `toggleRuleById('${escJs(r.id)}')`,
               title: r.enabled ? "Desativar relé" : "Ativar relé",
             })}
-            <button class="btn btn-sm" onclick="prefillRuleById('${escJs(r.id)}')">Editar</button>
+            <button class="btn btn-sm" onclick="openRuleWizard('${escJs(r.id)}')">Wizard</button>
+            <button class="btn btn-sm" onclick="prefillRuleById('${escJs(r.id)}')">JSON</button>
+            <button class="btn btn-sm" style="color:#FCA5A5;" onclick="removeRuleById('${escJs(r.id)}')" title="Remover este relé">Excluir</button>
           </div>
         </div>
         <div style="font-size:12px; color:var(--text-2); margin-top:6px;">${esc(r.description)}</div>
@@ -1816,6 +1849,892 @@ async function quickAuthorizeSnapshotOrPrincipal() {
     await authorizeSnapshotByName(val);
   }
   inp.value = "";
+}
+
+async function removeRuleById(ruleId) {
+  const r = (STATE?.rules || []).find((x) => x.id === ruleId);
+  if (!r) return;
+  if (!window.confirm(`Deseja realmente excluir o relé '${r.name}' (${r.id})?`)) return;
+  await apiFetch(`/api/rules/${encodeURIComponent(ruleId)}`, { method: "DELETE" });
+  showToast(`Relé '${r.name}' removido.`);
+  await loadDashboard();
+}
+
+async function adoptCurrentProjectBaseline() {
+  try {
+    const res = await apiFetch("/api/settings/adopt-baseline", { method: "POST" });
+    const a = res.adopted || {};
+    showToast(
+      `Baseline importada do projeto: ${a.vms || 0} VMs, ${a.manual_snapshots || 0} snapshots e ${a.service_accounts_with_roles || 0} SAs com roles.`
+    );
+    await loadDashboard();
+    if (document.getElementById("ruleWizardModal")?.classList.contains("open")) {
+      renderRuleWizard();
+    }
+  } catch (err) {
+    showToast(`Falha ao importar baseline: ${err.message}`, true);
+  }
+}
+
+/* ==========================================================================
+   WIZARD INTERATIVO DE 4 PASSOS PARA CRIAÇÃO E EDIÇÃO DE RELÉS
+   ========================================================================== */
+const WIZ_CATEGORIES = [
+  {
+    id: "APIS",
+    title: "APIs & Consumo (Anti-LLM-Jacking)",
+    desc: "Limitar requisições em 15 min, detectar tempestades de erros 4xx/403 ou bloquear ativação de APIs.",
+  },
+  {
+    id: "IAM",
+    title: "Chaves, Service Accounts & Roles IAM",
+    desc: "Detectar escalada repentina para roles ADMIN (desativando a chave) ou alertar outras roles sensíveis.",
+  },
+  {
+    id: "VMS",
+    title: "Compute Engine VMs & Firewall VPC",
+    desc: "Desligar VMs fora da baseline ou com GPU anexada e bloquear portas críticas abertas para 0.0.0.0/0.",
+  },
+  {
+    id: "SNAPSHOTS",
+    title: "Snapshots & Clonagem de Discos",
+    desc: "Bloquear snapshots manuais não autorizados com trava IAM v2 Deny Policy preservando backups agendados.",
+  },
+  {
+    id: "BUCKETS",
+    title: "Buckets Cloud Storage (GCS)",
+    desc: "Trancar buckets com escrita anônima (allUsers) ou leitura pública fora da lista permitida.",
+  },
+  {
+    id: "QUOTAS",
+    title: "Tetos Financeiros de Cota (Hard Caps)",
+    desc: "Garantir que limites máximos de vCPUs, GPUs, BigQuery e IA não sejam removidos ou elevados.",
+  },
+];
+
+const WIZ_RULE_TYPES = {
+  api_requests_15m_gt: {
+    category: "APIS",
+    title: "Limite de Requisições em API(s) Específica(s) (15 min)",
+    desc: "Dispara quando uma API selecionada (ex.: Vertex AI, Gemini, Storage, BigQuery) ultrapassa X chamadas em 15 min.",
+    defaultSev: "CRITICAL",
+    defaultAction: "DISABLE_API",
+    defaultParams: () => ({ services: ["aiplatform.googleapis.com"], max_requests_15m: 1500 }),
+  },
+  forbidden_api_enabled: {
+    category: "APIS",
+    title: "Bloquear Ativação de API(s) Proibida(s)",
+    desc: "Dispara imediatamente se uma API que deveria permanecer desligada aparecer como ENABLED no projeto.",
+    defaultSev: "CRITICAL",
+    defaultAction: "DISABLE_API",
+    defaultParams: () => ({ services: ["deploymentmanager.googleapis.com"] }),
+  },
+  api_4xx_15m_gt: {
+    category: "APIS",
+    title: "Tempestade de Erros 4xx/403 (Enumeração de Chaves)",
+    desc: "Detecta quando alguém testa credenciais vazadas gerando muitas respostas 401/403/404 em 15 minutos.",
+    defaultSev: "HIGH",
+    defaultAction: "ALERT_ONLY",
+    defaultParams: () => ({ max_4xx_15m: 250 }),
+  },
+  any_api_requests_15m_gt: {
+    category: "APIS",
+    title: "Teto Global para Qualquer API do Projeto (15 min)",
+    desc: "Alerta caso qualquer API habilitada ultrapasse um volume global de segurança em 15 minutos.",
+    defaultSev: "HIGH",
+    defaultAction: "ALERT_ONLY",
+    defaultParams: () => ({ max_requests_15m: 15000 }),
+  },
+  iam_sudden_admin_role_escalation: {
+    category: "IAM",
+    title: "Escalada Repentina para Role ADMIN (Todas as Chaves / SAs)",
+    desc: "Monitora todas as Service Accounts/chaves: se receberem roles *.admin, Owner ou Editor, desativa a chave!",
+    defaultSev: "CRITICAL",
+    defaultAction: "DISABLE_SA_AND_KEYS",
+    defaultParams: () => ({ admin_keywords: ["admin"], admin_exact_roles: ["roles/owner", "roles/editor"] }),
+  },
+  iam_sudden_critical_role_escalation: {
+    category: "IAM",
+    title: "Escalada Repentina para Outras Roles Sensíveis (Todas as Chaves / SAs)",
+    desc: "Detecta qualquer nova role fora da baseline (ex.: TokenCreator, actAs, SecretAccessor) e gera alerta.",
+    defaultSev: "CRITICAL",
+    defaultAction: "ALERT_ONLY",
+    defaultParams: () => ({ admin_keywords: ["admin"], admin_exact_roles: ["roles/owner", "roles/editor"] }),
+  },
+  sa_user_keys_gt: {
+    category: "IAM",
+    title: "Limite de Chaves JSON Estáticas (USER_MANAGED) por SA",
+    desc: "Dispara caso alguma Service Account possua mais chaves JSON estáticas que o limite permitido (recomendado: 0).",
+    defaultSev: "HIGH",
+    defaultAction: "DELETE_SA_USER_KEYS",
+    defaultParams: () => ({ max_keys: 0 }),
+  },
+  unknown_vm_running: {
+    category: "VMS",
+    title: "Máquina Virtual em Execução Fora da Baseline",
+    desc: "Detecta qualquer VM RUNNING cujo nome não esteja na lista de VMs conhecidas do projeto.",
+    defaultSev: "CRITICAL",
+    defaultAction: "STOP_VM",
+    defaultParams: () => ({}),
+  },
+  vm_has_gpu: {
+    category: "VMS",
+    title: "Máquina Virtual Compute Engine com GPU Anexada",
+    desc: "Detecta instâncias GCE rodando com aceleradores GPU para bloquear mineração ou gastos não autorizados.",
+    defaultSev: "CRITICAL",
+    defaultAction: "STOP_VM",
+    defaultParams: () => ({}),
+  },
+  dangerous_firewall_rule: {
+    category: "VMS",
+    title: "Firewall VPC Expondo Portas Críticas para 0.0.0.0/0",
+    desc: "Detecta regras INGRESS abertas para toda a internet em IPProtocol=all ou portas de banco/administração.",
+    defaultSev: "CRITICAL",
+    defaultAction: "DISABLE_FIREWALL_RULE",
+    defaultParams: () => ({ blocked_public_ports: ["5432", "3306", "6379", "27017", "3389"] }),
+  },
+  unauthorized_snapshot_created: {
+    category: "SNAPSHOTS",
+    title: "Geração Manual de Snapshot Não Autorizado",
+    desc: "Detecta snapshots criados fora das políticas automáticas de backup para impedir exfiltração por clone de disco.",
+    defaultSev: "WARNING",
+    defaultAction: "BLOCK_UNAUTHORIZED_SNAPSHOT",
+    defaultParams: () => ({ allow_auto_scheduled: true }),
+  },
+  bucket_public_write: {
+    category: "BUCKETS",
+    title: "Bucket Cloud Storage com Escrita Pública Anônima",
+    desc: "Dispara imediatamente se allUsers ou allAuthenticatedUsers receberem permissão de escrita/admin em um bucket.",
+    defaultSev: "CRITICAL",
+    defaultAction: "CLOSE_BUCKET_PUBLIC",
+    defaultParams: () => ({}),
+  },
+  bucket_unauthorized_public_read: {
+    category: "BUCKETS",
+    title: "Bucket Cloud Storage Público Fora da Lista Autorizada",
+    desc: "Detecta buckets com leitura pública que não constam na lista de buckets públicos intencionais do projeto.",
+    defaultSev: "HIGH",
+    defaultAction: "CLOSE_BUCKET_PUBLIC",
+    defaultParams: () => ({}),
+  },
+  critical_quota_drift: {
+    category: "QUOTAS",
+    title: "Guardião de Tetos de Cota (Hard Caps)",
+    desc: "Monitora os limites máximos de cota e reaplica o override caso alguém remova ou aumente o teto.",
+    defaultSev: "CRITICAL",
+    defaultAction: "REAPPLY_QUOTA_CAP",
+    defaultParams: () => ({
+      max_gce_cpus: 64,
+      max_gce_gpus: 0,
+      max_bq_daily_mib: 10240,
+      max_vertex_usc1_rpm: 6000,
+      max_gemini_daily_rpd: 5000,
+    }),
+  },
+};
+
+const WIZ_ACTIONS_BY_CAT = {
+  APIS: [
+    { id: "DISABLE_API", title: "Desligar a API Automaticamente (DISABLE_API)", desc: "Corta o serviço na GCP via Service Usage API quando o quadro estiver ARMADO." },
+    { id: "ALERT_ONLY", title: "Apenas Alertar (ALERT_ONLY)", desc: "Dispara alerta no painel e Webhook sem desligar a API." },
+  ],
+  IAM: [
+    { id: "DISABLE_SA_AND_KEYS", title: "Desativar Chave(s) + Service Account (DISABLE_SA_AND_KEYS)", desc: "Desativa todas as chaves USER_MANAGED e bloqueia a SA (ou revoga roles ADMIN em SAs externas)." },
+    { id: "STRIP_SA_ESCALATED_ROLES", title: "Remover Apenas as Roles Escaladas (STRIP_SA_ESCALATED_ROLES)", desc: "Mantém a SA ligada, mas remove da política IAM as roles não autorizadas." },
+    { id: "DELETE_SA_USER_KEYS", title: "Excluir Chaves JSON Estáticas (DELETE_SA_USER_KEYS)", desc: "Apaga permanentemente chaves USER_MANAGED da Service Account." },
+    { id: "ALERT_ONLY", title: "Apenas Alertar (ALERT_ONLY)", desc: "Ideal para roles sensíveis não-ADMIN: alerta para revisão humana sem derrubar a chave." },
+  ],
+  VMS: [
+    { id: "STOP_VM", title: "Desligar a VM Imediatamente (STOP_VM)", desc: "Envia instances.stop no Compute Engine para interromper a máquina virtual." },
+    { id: "DISABLE_FIREWALL_RULE", title: "Desabilitar Regra de Firewall (DISABLE_FIREWALL_RULE)", desc: "Marca a regra VPC perigosa como disabled=true imediatamente." },
+    { id: "ALERT_ONLY", title: "Apenas Alertar (ALERT_ONLY)", desc: "Registra a emergência sem desligar recursos automaticamente." },
+  ],
+  SNAPSHOTS: [
+    { id: "BLOCK_UNAUTHORIZED_SNAPSHOT", title: "Excluir Snapshot + Ativar Trava IAM Deny (BLOCK_UNAUTHORIZED_SNAPSHOT)", desc: "Apaga o snapshot não autorizado e bloqueia novas criações manuais via IAM v2 Deny Policy." },
+    { id: "LOCK_SNAPSHOT_GENERATION", title: "Apenas Ativar Trava IAM Deny (LOCK_SNAPSHOT_GENERATION)", desc: "Bloqueia futuras criações manuais mantendo o snapshot existente." },
+    { id: "ALERT_ONLY", title: "Apenas Alertar (ALERT_ONLY)", desc: "Gera WARNING sem excluir ou travar." },
+  ],
+  BUCKETS: [
+    { id: "CLOSE_BUCKET_PUBLIC", title: "Trancar Bucket + Forçar PAP (CLOSE_BUCKET_PUBLIC)", desc: "Remove allUsers/allAuthenticatedUsers e aplica Public Access Prevention = enforced." },
+    { id: "ALERT_ONLY", title: "Apenas Alertar (ALERT_ONLY)", desc: "Apenas notifica a exposição sem alterar a política IAM do bucket." },
+  ],
+  QUOTAS: [
+    { id: "REAPPLY_QUOTA_CAP", title: "Reaplicar Teto de Cota Automaticamente (REAPPLY_QUOTA_CAP)", desc: "Restaura o Consumer Quota Override via Service Usage API." },
+    { id: "ALERT_ONLY", title: "Apenas Alertar (ALERT_ONLY)", desc: "Notifica a alteração de cota sem sobrescrever." },
+  ],
+};
+
+const WIZ_PRESETS = [
+  {
+    label: "Proteger API contra Pico de Uso",
+    category: "APIS",
+    rule_type: "api_requests_15m_gt",
+    severity: "CRITICAL",
+    action: "DISABLE_API",
+    params: { services: ["storage.googleapis.com"], max_requests_15m: 3000 },
+  },
+  {
+    label: "Bloquear Ativação de uma API",
+    category: "APIS",
+    rule_type: "forbidden_api_enabled",
+    severity: "CRITICAL",
+    action: "DISABLE_API",
+    params: { services: ["deploymentmanager.googleapis.com"] },
+  },
+  {
+    label: "Desativar Chave em Escalada ADMIN",
+    category: "IAM",
+    rule_type: "iam_sudden_admin_role_escalation",
+    severity: "CRITICAL",
+    action: "DISABLE_SA_AND_KEYS",
+    params: { admin_keywords: ["admin"], admin_exact_roles: ["roles/owner", "roles/editor"] },
+  },
+  {
+    label: "Alertar Outras Roles Sensíveis em SAs",
+    category: "IAM",
+    rule_type: "iam_sudden_critical_role_escalation",
+    severity: "CRITICAL",
+    action: "ALERT_ONLY",
+    params: { admin_keywords: ["admin"], admin_exact_roles: ["roles/owner", "roles/editor"] },
+  },
+  {
+    label: "Fechar Portas Abertas no Firewall",
+    category: "VMS",
+    rule_type: "dangerous_firewall_rule",
+    severity: "CRITICAL",
+    action: "DISABLE_FIREWALL_RULE",
+    params: { blocked_public_ports: ["22", "3389", "5432", "3306", "6379", "27017"] },
+  },
+  {
+    label: "Bloquear Snapshots Não Autorizados",
+    category: "SNAPSHOTS",
+    rule_type: "unauthorized_snapshot_created",
+    severity: "WARNING",
+    action: "BLOCK_UNAUTHORIZED_SNAPSHOT",
+    params: { allow_auto_scheduled: true },
+  },
+];
+
+let _WIZ = {
+  step: 1,
+  isEdit: false,
+  id: "",
+  name: "",
+  description: "",
+  category: "APIS",
+  rule_type: "api_requests_15m_gt",
+  severity: "CRITICAL",
+  action: "DISABLE_API",
+  enabled: true,
+  params: { services: ["storage.googleapis.com"], max_requests_15m: 3000 },
+  customTitleTouched: false,
+};
+
+function _wizAutoDraftMeta() {
+  if (_WIZ.isEdit || _WIZ.customTitleTouched) return;
+  const rt = _WIZ.rule_type;
+  const p = _WIZ.params || {};
+  const svcs = (p.services || []).join(", ");
+  const firstSlug = ((p.services || [])[0] || rt).replace(".googleapis.com", "").replace(/[^a-z0-9]+/gi, "_").toLowerCase();
+
+  if (rt === "api_requests_15m_gt") {
+    _WIZ.name = `Surto de Consumo — ${svcs || "API"}`;
+    _WIZ.description = `Dispara caso ${svcs || "a API selecionada"} ultrapasse ${fmtNum(p.max_requests_15m || 1500)} requisições em 15 minutos.`;
+    _WIZ.id = `rule_api_spike_${firstSlug}`;
+  } else if (rt === "forbidden_api_enabled") {
+    _WIZ.name = `Ativação Não Autorizada — ${svcs || "API Bloqueada"}`;
+    _WIZ.description = `Monitora ${svcs || "as APIs indicadas"} e aciona resposta caso o serviço apareça habilitado (ENABLED).`;
+    _WIZ.id = `rule_forbidden_${firstSlug}`;
+  } else {
+    const meta = WIZ_RULE_TYPES[rt];
+    _WIZ.name = meta ? meta.title : "Novo Relé Customizado";
+    _WIZ.description = meta ? meta.desc : "";
+    _WIZ.id = `rule_custom_${rt}`;
+  }
+}
+
+function _wizHumanSummary() {
+  const rt = _WIZ.rule_type;
+  const p = _WIZ.params || {};
+  if (rt === "api_requests_15m_gt") {
+    return `Quando [${(p.services || []).join(", ") || "nenhuma API selecionada"}] ultrapassar ${fmtNum(p.max_requests_15m || 0)} requisições em 15 minutos.`;
+  }
+  if (rt === "forbidden_api_enabled") {
+    const svcs = (p.services || []).join(", ");
+    return svcs
+      ? `Sempre que [${svcs}] for detectada com estado ENABLED no projeto.`
+      : `Sempre que qualquer API da lista global de bloqueio for detectada como ENABLED.`;
+  }
+  if (rt === "api_4xx_15m_gt") {
+    return `Quando qualquer API acumular mais de ${fmtNum(p.max_4xx_15m || 250)} erros HTTP 4xx/403 em 15 minutos.`;
+  }
+  if (rt === "any_api_requests_15m_gt") {
+    return `Quando qualquer API individual ultrapassar ${fmtNum(p.max_requests_15m || 15000)} requisições em 15 minutos.`;
+  }
+  if (rt === "iam_sudden_admin_role_escalation") {
+    return `Quando qualquer chave/Service Account receber repentinamente uma role contendo [${(p.admin_keywords || ["admin"]).join(", ")}] ou igual a [${(p.admin_exact_roles || []).join(", ")}] fora da baseline.`;
+  }
+  if (rt === "iam_sudden_critical_role_escalation") {
+    return `Quando qualquer chave/Service Account receber repentinamente outras roles sensíveis fora da baseline aprovada.`;
+  }
+  if (rt === "sa_user_keys_gt") {
+    return `Quando qualquer Service Account tiver mais de ${p.max_keys ?? 0} chave(s) JSON USER_MANAGED.`;
+  }
+  if (rt === "dangerous_firewall_rule") {
+    return `Quando uma regra VPC INGRESS estiver aberta para 0.0.0.0/0 em IPProtocol=ALL ou nas portas [${(p.blocked_public_ports || []).join(", ")}].`;
+  }
+  if (rt === "unauthorized_snapshot_created") {
+    return `Quando surgir um snapshot de disco fora da lista conhecida${p.allow_auto_scheduled !== false ? " (permitindo backups automáticos agendados)" : ""}.`;
+  }
+  const meta = WIZ_RULE_TYPES[rt];
+  return meta ? meta.desc : rt;
+}
+
+function openRuleWizard(existingRuleId = null) {
+  if (existingRuleId) {
+    const found = (STATE?.rules || []).find((x) => x.id === existingRuleId);
+    if (found) {
+      _WIZ = {
+        step: 2,
+        isEdit: true,
+        id: found.id,
+        name: found.name,
+        description: found.description || "",
+        category: found.category,
+        rule_type: found.rule_type,
+        severity: found.severity,
+        action: found.action,
+        enabled: Boolean(found.enabled),
+        params: JSON.parse(JSON.stringify(found.params || {})),
+        customTitleTouched: true,
+      };
+    }
+  } else {
+    _WIZ = {
+      step: 1,
+      isEdit: false,
+      id: "rule_api_spike_storage",
+      name: "Surto de Consumo — storage.googleapis.com",
+      description: "Dispara caso storage.googleapis.com ultrapasse 3.000 requisições em 15 minutos.",
+      category: "APIS",
+      rule_type: "api_requests_15m_gt",
+      severity: "CRITICAL",
+      action: "DISABLE_API",
+      enabled: true,
+      params: { services: ["storage.googleapis.com"], max_requests_15m: 3000 },
+      customTitleTouched: false,
+    };
+  }
+  document.getElementById("wizTitle").textContent = _WIZ.isEdit
+    ? `Editar Relé — ${_WIZ.name}`
+    : "Criar Novo Relé de Proteção (Passo a Passo)";
+  document.getElementById("ruleWizardModal").classList.add("open");
+  renderRuleWizard();
+}
+
+function closeRuleWizard() {
+  document.getElementById("ruleWizardModal")?.classList.remove("open");
+}
+
+function wizGoStep(n) {
+  if (n < 1 || n > 4) return;
+  _WIZ.step = n;
+  if (n === 4) _wizAutoDraftMeta();
+  renderRuleWizard();
+}
+
+function wizApplyPreset(idx) {
+  const pr = WIZ_PRESETS[idx];
+  if (!pr) return;
+  _WIZ.category = pr.category;
+  _WIZ.rule_type = pr.rule_type;
+  _WIZ.severity = pr.severity;
+  _WIZ.action = pr.action;
+  _WIZ.params = JSON.parse(JSON.stringify(pr.params));
+  _WIZ.customTitleTouched = false;
+  _wizAutoDraftMeta();
+  _WIZ.step = 2;
+  renderRuleWizard();
+}
+
+function wizSelectCategory(catId) {
+  _WIZ.category = catId;
+  const firstType = Object.entries(WIZ_RULE_TYPES).find(([, v]) => v.category === catId);
+  if (firstType) {
+    const [rtKey, rtMeta] = firstType;
+    _WIZ.rule_type = rtKey;
+    _WIZ.severity = rtMeta.defaultSev;
+    _WIZ.action = rtMeta.defaultAction;
+    _WIZ.params = rtMeta.defaultParams();
+    _WIZ.customTitleTouched = false;
+    _wizAutoDraftMeta();
+  }
+  _WIZ.step = 2;
+  renderRuleWizard();
+}
+
+function wizSelectRuleType(rtKey) {
+  const meta = WIZ_RULE_TYPES[rtKey];
+  if (!meta) return;
+  _WIZ.rule_type = rtKey;
+  _WIZ.category = meta.category;
+  if (!_WIZ.isEdit) {
+    _WIZ.severity = meta.defaultSev;
+    _WIZ.action = meta.defaultAction;
+    _WIZ.params = meta.defaultParams();
+    _wizAutoDraftMeta();
+  }
+  renderRuleWizard();
+}
+
+function wizToggleServiceChip(svc) {
+  const cur = new Set(_WIZ.params.services || []);
+  if (cur.has(svc)) cur.delete(svc);
+  else cur.add(svc);
+  _WIZ.params.services = Array.from(cur);
+  const inp = document.getElementById("wizServicesInput");
+  if (inp) inp.value = _WIZ.params.services.join(", ");
+  _wizAutoDraftMeta();
+  renderRuleWizard();
+}
+
+function wizTogglePortChip(port) {
+  const cur = new Set((_WIZ.params.blocked_public_ports || []).map(String));
+  if (cur.has(port)) cur.delete(port);
+  else cur.add(port);
+  _WIZ.params.blocked_public_ports = Array.from(cur);
+  renderRuleWizard();
+}
+
+function _renderWizParamsForm() {
+  const rt = _WIZ.rule_type;
+  const p = _WIZ.params || {};
+  const liveApis = (STATE?.latest_snapshot?.payload?.apis?.apis || []).slice(0, 12);
+  const commonServices = Array.from(
+    new Set([
+      "aiplatform.googleapis.com",
+      "generativelanguage.googleapis.com",
+      "cloudbuild.googleapis.com",
+      "storage.googleapis.com",
+      "bigquery.googleapis.com",
+      "compute.googleapis.com",
+      "run.googleapis.com",
+      "deploymentmanager.googleapis.com",
+      ...liveApis.map((a) => a.service),
+    ])
+  );
+
+  if (rt === "api_requests_15m_gt" || rt === "forbidden_api_enabled") {
+    const selectedSet = new Set(p.services || []);
+    return `
+      <div class="form-group" style="margin-top:14px;">
+        <label>1. Escolha ou digite a(s) API(s) alvo (separadas por vírgula)</label>
+        <input type="text" id="wizServicesInput" value="${esc((p.services || []).join(", "))}"
+          placeholder="ex.: storage.googleapis.com, aiplatform.googleapis.com"
+          oninput="_WIZ.params.services = this.value.split(',').map(s=>s.trim()).filter(Boolean); _wizAutoDraftMeta();" />
+        <div class="wiz-chip-row">
+          ${commonServices
+            .map((svc) => {
+              const live = liveApis.find((a) => a.service === svc);
+              const sub = live ? ` (${fmtNum(live.requests_15m)}/15m)` : "";
+              return `<button type="button" class="wiz-chip ${selectedSet.has(svc) ? "is-selected" : ""}" onclick="wizToggleServiceChip('${escJs(svc)}')">${esc(svc)}${esc(sub)}</button>`;
+            })
+            .join("")}
+        </div>
+      </div>
+      ${
+        rt === "api_requests_15m_gt"
+          ? `<div class="form-group" style="margin-top:14px;">
+              <label>2. Limite máximo de requisições em 15 minutos</label>
+              <input type="number" min="1" value="${Number(p.max_requests_15m || 1500)}"
+                oninput="_WIZ.params.max_requests_15m = Number(this.value) || 100; _wizAutoDraftMeta();" />
+              <div class="wiz-chip-row">
+                ${[100, 500, 1500, 5000, 15000]
+                  .map(
+                    (val) =>
+                      `<button type="button" class="wiz-chip ${Number(p.max_requests_15m) === val ? "is-selected" : ""}" onclick="_WIZ.params.max_requests_15m=${val}; _wizAutoDraftMeta(); renderRuleWizard();">${fmtNum(val)} req / 15m</button>`
+                  )
+                  .join("")}
+              </div>
+            </div>`
+          : ""
+      }`;
+  }
+
+  if (rt === "any_api_requests_15m_gt") {
+    return `
+      <div class="form-group" style="margin-top:14px;">
+        <label>Teto global de requisições em 15 minutos (para qualquer API)</label>
+        <input type="number" min="50" value="${Number(p.max_requests_15m || 15000)}"
+          oninput="_WIZ.params.max_requests_15m = Number(this.value) || 1000;" />
+        <div class="wiz-chip-row">
+          ${[3000, 10000, 15000, 50000]
+            .map(
+              (val) =>
+                `<button type="button" class="wiz-chip ${Number(p.max_requests_15m) === val ? "is-selected" : ""}" onclick="_WIZ.params.max_requests_15m=${val}; renderRuleWizard();">${fmtNum(val)} req / 15m</button>`
+            )
+            .join("")}
+        </div>
+      </div>`;
+  }
+
+  if (rt === "api_4xx_15m_gt") {
+    return `
+      <div class="form-group" style="margin-top:14px;">
+        <label>Máximo de erros HTTP 4xx/403 tolerados em 15 minutos</label>
+        <input type="number" min="10" value="${Number(p.max_4xx_15m || 250)}"
+          oninput="_WIZ.params.max_4xx_15m = Number(this.value) || 50;" />
+        <div class="wiz-chip-row">
+          ${[50, 150, 250, 500, 1000]
+            .map(
+              (val) =>
+                `<button type="button" class="wiz-chip ${Number(p.max_4xx_15m) === val ? "is-selected" : ""}" onclick="_WIZ.params.max_4xx_15m=${val}; renderRuleWizard();">${fmtNum(val)} erros 4xx</button>`
+            )
+            .join("")}
+        </div>
+      </div>`;
+  }
+
+  if (rt === "iam_sudden_admin_role_escalation" || rt === "iam_sudden_critical_role_escalation") {
+    return `
+      <div class="prov-box" style="margin-top:14px;">
+        <div class="prov-label">Como a Detecção Funciona</div>
+        <div style="font-size:13px; color:var(--text-2); line-height:1.5;">
+          Compara todas as Service Accounts/chaves do projeto contra a baseline aprovada. Qualquer role contendo as palavras-chave abaixo ou listada nas roles de tomada total é tratada como <strong>ADMIN</strong>; qualquer outra role nova fora da baseline é tratada como <strong>Role Sensível/Crítica</strong>.
+        </div>
+      </div>
+      <div class="form-grid" style="margin-top:12px;">
+        <div class="form-group">
+          <label>Palavras-chave de Role ADMIN</label>
+          <input type="text" value="${esc((p.admin_keywords || ["admin"]).join(", "))}"
+            oninput="_WIZ.params.admin_keywords = this.value.split(',').map(s=>s.trim()).filter(Boolean);" />
+        </div>
+        <div class="form-group">
+          <label>Roles Primitivas Equivalentes a ADMIN</label>
+          <input type="text" value="${esc((p.admin_exact_roles || ["roles/owner", "roles/editor"]).join(", "))}"
+            oninput="_WIZ.params.admin_exact_roles = this.value.split(',').map(s=>s.trim()).filter(Boolean);" />
+        </div>
+      </div>`;
+  }
+
+  if (rt === "sa_user_keys_gt") {
+    return `
+      <div class="form-group" style="margin-top:14px;">
+        <label>Quantidade máxima permitida de chaves JSON USER_MANAGED por Service Account</label>
+        <input type="number" min="0" max="10" value="${Number(p.max_keys ?? 0)}"
+          oninput="_WIZ.params.max_keys = Math.max(0, Number(this.value) || 0);" />
+      </div>`;
+  }
+
+  if (rt === "dangerous_firewall_rule") {
+    const portLabels = [
+      ["22", "22 (SSH)"],
+      ["3389", "3389 (RDP)"],
+      ["5432", "5432 (PostgreSQL)"],
+      ["3306", "3306 (MySQL)"],
+      ["6379", "6379 (Redis)"],
+      ["27017", "27017 (MongoDB)"],
+      ["9200", "9200 (Elasticsearch)"],
+    ];
+    const selPorts = new Set((p.blocked_public_ports || []).map(String));
+    return `
+      <div class="form-group" style="margin-top:14px;">
+        <label>Portas proibidas para exposição pública (0.0.0.0/0) — além de IPProtocol=ALL</label>
+        <input type="text" value="${esc((p.blocked_public_ports || []).join(", "))}"
+          oninput="_WIZ.params.blocked_public_ports = this.value.split(',').map(s=>s.trim()).filter(Boolean);" />
+        <div class="wiz-chip-row">
+          ${portLabels
+            .map(
+              ([pnum, plbl]) =>
+                `<button type="button" class="wiz-chip ${selPorts.has(pnum) ? "is-selected" : ""}" onclick="wizTogglePortChip('${pnum}')">${esc(plbl)}</button>`
+            )
+            .join("")}
+        </div>
+      </div>`;
+  }
+
+  if (rt === "unauthorized_snapshot_created") {
+    const allowSched = p.allow_auto_scheduled !== false;
+    return `
+      <div class="form-group" style="margin-top:14px;">
+        <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
+          <input type="checkbox" ${allowSched ? "checked" : ""} style="width:18px; height:18px;"
+            onchange="_WIZ.params.allow_auto_scheduled = this.checked;" />
+          <span>Permitir automaticamente snapshots gerados por agendas oficiais (Snapshot Schedules)</span>
+        </label>
+      </div>`;
+  }
+
+  if (rt === "critical_quota_drift") {
+    return `
+      <div class="form-grid" style="margin-top:14px;">
+        <div class="form-group">
+          <label>Máx. vCPUs Compute Engine</label>
+          <input type="number" min="0" value="${Number(p.max_gce_cpus ?? 64)}"
+            oninput="_WIZ.params.max_gce_cpus = Number(this.value);" />
+        </div>
+        <div class="form-group">
+          <label>Máx. GPUs Compute Engine</label>
+          <input type="number" min="0" value="${Number(p.max_gce_gpus ?? 0)}"
+            oninput="_WIZ.params.max_gce_gpus = Number(this.value);" />
+        </div>
+        <div class="form-group">
+          <label>Máx. BigQuery Scan Diário (MiB)</label>
+          <input type="number" min="0" value="${Number(p.max_bq_daily_mib ?? 10240)}"
+            oninput="_WIZ.params.max_bq_daily_mib = Number(this.value);" />
+        </div>
+        <div class="form-group">
+          <label>Máx. Vertex AI RPM (us-central1)</label>
+          <input type="number" min="0" value="${Number(p.max_vertex_usc1_rpm ?? 6000)}"
+            oninput="_WIZ.params.max_vertex_usc1_rpm = Number(this.value);" />
+        </div>
+        <div class="form-group">
+          <label>Máx. Gemini API Req / Dia</label>
+          <input type="number" min="0" value="${Number(p.max_gemini_daily_rpd ?? 5000)}"
+            oninput="_WIZ.params.max_gemini_daily_rpd = Number(this.value);" />
+        </div>
+      </div>`;
+  }
+
+  const baseVmsCount = (STATE?.settings?.allowed_known_vms || []).length;
+  return `
+    <div class="prov-box" style="margin-top:14px;">
+      <div class="prov-label">Parâmetros Automáticos</div>
+      <div style="font-size:13px; color:var(--text-2); line-height:1.5;">
+        Esta condição não exige parâmetros numéricos adicionais — ela utiliza automaticamente o estado em tempo real e a baseline do seu projeto${rt === "unknown_vm_running" ? ` (${baseVmsCount} VM(s) atualmente na baseline)` : ""}.
+        ${
+          rt === "unknown_vm_running" && baseVmsCount === 0
+            ? `<div style="margin-top:10px;"><button type="button" class="btn btn-sm btn-white" onclick="adoptCurrentProjectBaseline()">Importar VMs Atuais para a Baseline Agora</button></div>`
+            : ""
+        }
+      </div>
+    </div>`;
+}
+
+function renderRuleWizard() {
+  const stepTitles = [
+    [1, "O que Proteger"],
+    [2, "Condição & Gatilho"],
+    [3, "Resposta do Disjuntor"],
+    [4, "Revisão & Ativar"],
+  ];
+  document.getElementById("wizStepsBar").innerHTML = stepTitles
+    .map(([num, lbl]) => {
+      const cls = _WIZ.step === num ? "is-active" : _WIZ.step > num ? "is-done" : "";
+      return `
+        <button type="button" class="wiz-step-pill ${cls}" onclick="wizGoStep(${num})">
+          <span class="wiz-num">${_WIZ.step > num ? "✓" : num}</span>
+          <span>${esc(lbl)}</span>
+        </button>`;
+    })
+    .join("");
+
+  const bodyEl = document.getElementById("wizBody");
+  const footEl = document.getElementById("wizFooter");
+
+  if (_WIZ.step === 1) {
+    bodyEl.innerHTML = `
+      <div>
+        <div style="font-size:14.5px; font-weight:700; margin-bottom:8px;">Comece por um Modelo Pronto (1 Clique)</div>
+        <div class="wiz-cards-grid" style="margin-bottom:20px;">
+          ${WIZ_PRESETS.map(
+            (pr, i) => `
+            <button type="button" class="wiz-choice-card" onclick="wizApplyPreset(${i})">
+              <span class="badge badge-ok" style="align-self:flex-start;">${esc(pr.category)}</span>
+              <div class="wiz-choice-title">${esc(pr.label)}</div>
+              <div class="wiz-choice-desc">Ação padrão: <code>${esc(pr.action)}</code></div>
+            </button>`
+          ).join("")}
+        </div>
+
+        <div style="font-size:14.5px; font-weight:700; margin-bottom:8px;">Ou escolha o Domínio da Nuvem</div>
+        <div class="wiz-cards-grid">
+          ${WIZ_CATEGORIES.map(
+            (c) => `
+            <button type="button" class="wiz-choice-card ${_WIZ.category === c.id ? "is-selected" : ""}" onclick="wizSelectCategory('${c.id}')">
+              <div class="wiz-choice-title">${esc(c.title)}</div>
+              <div class="wiz-choice-desc">${esc(c.desc)}</div>
+            </button>`
+          ).join("")}
+        </div>
+      </div>`;
+  } else if (_WIZ.step === 2) {
+    const typesForCat = Object.entries(WIZ_RULE_TYPES).filter(([, m]) => m.category === _WIZ.category);
+    bodyEl.innerHTML = `
+      <div>
+        <div style="font-size:14.5px; font-weight:700; margin-bottom:8px;">
+          Escolha a condição monitorada em <span class="code-dim">${esc(_WIZ.category)}</span>
+        </div>
+        <div class="wiz-cards-grid">
+          ${typesForCat
+            .map(
+              ([rtKey, m]) => `
+            <button type="button" class="wiz-choice-card ${_WIZ.rule_type === rtKey ? "is-selected" : ""}" onclick="wizSelectRuleType('${rtKey}')">
+              <div class="wiz-choice-title">${esc(m.title)}</div>
+              <div class="wiz-choice-desc">${esc(m.desc)}</div>
+            </button>`
+            )
+            .join("")}
+        </div>
+        ${_renderWizParamsForm()}
+      </div>`;
+  } else if (_WIZ.step === 3) {
+    const actions = WIZ_ACTIONS_BY_CAT[_WIZ.category] || WIZ_ACTIONS_BY_CAT.APIS;
+    if (!actions.some((a) => a.id === _WIZ.action)) {
+      _WIZ.action = actions[0].id;
+    }
+    bodyEl.innerHTML = `
+      <div>
+        <div style="font-size:14.5px; font-weight:700; margin-bottom:8px;">
+          1. O que o Disjuntor deve executar quando esta condição disparar?
+        </div>
+        <div class="wiz-cards-grid" style="margin-bottom:20px;">
+          ${actions
+            .map(
+              (act) => `
+            <button type="button" class="wiz-choice-card ${_WIZ.action === act.id ? "is-selected" : ""}"
+              onclick="_WIZ.action='${act.id}'; renderRuleWizard();">
+              <div class="wiz-choice-title">${esc(act.title)}</div>
+              <div class="wiz-choice-desc">${esc(act.desc)}</div>
+            </button>`
+            )
+            .join("")}
+        </div>
+
+        <div style="font-size:14.5px; font-weight:700; margin-bottom:8px;">
+          2. Nível de Severidade Visual do Alerta
+        </div>
+        <div class="wiz-chip-row">
+          ${[
+            ["CRITICAL", "CRITICAL — Emergência Vermelha Pulsante"],
+            ["HIGH", "HIGH — Alta Prioridade"],
+            ["WARNING", "WARNING — Atenção Operacional (Âmbar)"],
+            ["MEDIUM", "MEDIUM — Monitoramento"],
+          ]
+            .map(
+              ([sev, lbl]) => `
+            <button type="button" class="wiz-chip ${_WIZ.severity === sev ? "is-selected" : ""}"
+              onclick="_WIZ.severity='${sev}'; renderRuleWizard();">${esc(lbl)}</button>`
+            )
+            .join("")}
+        </div>
+      </div>`;
+  } else {
+    _wizAutoDraftMeta();
+    bodyEl.innerHTML = `
+      <div style="display:flex; flex-direction:column; gap:14px;">
+        <div class="wiz-summary-box">
+          <div style="font-family:var(--font-mono); font-size:11.5px; color:var(--ok-led); font-weight:700;">
+            RESUMO EM LINGUAGEM NATURAL
+          </div>
+          <div style="font-size:14px; color:var(--text-1);">
+            <strong>Gatilho:</strong> ${esc(_wizHumanSummary())}
+          </div>
+          <div style="font-size:13.5px; color:var(--text-2);">
+            <strong>Severidade:</strong> <span class="code-dim">${esc(_WIZ.severity)}</span> &bull;
+            <strong>Resposta Automática:</strong> <span class="code-dim">${esc(_WIZ.action)}</span>
+            ${
+              _WIZ.action === "ALERT_ONLY"
+                ? "(apenas alerta, sem desligar recursos)"
+                : "(executa o bloqueio real quando a Chave Geral estiver em ARMADO, ou simula em SIMULAÇÃO)"
+            }
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Nome Amigável do Relé</label>
+            <input type="text" value="${esc(_WIZ.name)}"
+              oninput="_WIZ.name = this.value; _WIZ.customTitleTouched = true;" />
+          </div>
+          <div class="form-group">
+            <label>Identificador Único (ID)</label>
+            <input type="text" value="${esc(_WIZ.id)}" ${_WIZ.isEdit ? "readonly" : ""}
+              oninput="_WIZ.id = this.value.trim().replace(/[^a-zA-Z0-9_-]/g, '_'); _WIZ.customTitleTouched = true;" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Descrição Explicativa (exibida no cartão do relé)</label>
+          <input type="text" value="${esc(_WIZ.description)}"
+            oninput="_WIZ.description = this.value; _WIZ.customTitleTouched = true;" />
+        </div>
+
+        <details>
+          <summary style="cursor:pointer; font-family:var(--font-mono); font-size:12px; color:var(--text-3);">
+            Ver JSON técnico gerado pelo assistente
+          </summary>
+          <pre style="margin-top:8px; padding:12px; background:var(--bg); border:1px solid var(--border); border-radius:8px; font-family:var(--font-mono); font-size:12px; overflow-x:auto;">${esc(
+            JSON.stringify(
+              {
+                id: _WIZ.id,
+                name: _WIZ.name,
+                category: _WIZ.category,
+                rule_type: _WIZ.rule_type,
+                severity: _WIZ.severity,
+                action: _WIZ.action,
+                params: _WIZ.params,
+                description: _WIZ.description,
+                enabled: _WIZ.enabled,
+              },
+              null,
+              2
+            )
+          )}</pre>
+        </details>
+      </div>`;
+  }
+
+  footEl.innerHTML = `
+    <div>
+      ${
+        _WIZ.step > 1
+          ? `<button type="button" class="btn" onclick="wizGoStep(${_WIZ.step - 1})">&larr; Voltar</button>`
+          : `<span style="font-size:12.5px; color:var(--text-3);">Passo 1 de 4</span>`
+      }
+    </div>
+    <div style="display:flex; gap:10px;">
+      <button type="button" class="btn" onclick="closeRuleWizard()">Cancelar</button>
+      ${
+        _WIZ.step < 4
+          ? `<button type="button" class="btn btn-white" onclick="wizGoStep(${_WIZ.step + 1})">Próximo Passo &rarr;</button>`
+          : `<button type="button" class="btn btn-white" onclick="wizSaveRule()">${_WIZ.isEdit ? "Salvar Alterações no Relé" : "Criar e Ativar Relé"}</button>`
+      }
+    </div>`;
+}
+
+async function wizSaveRule() {
+  if (!_WIZ.id || !_WIZ.name) {
+    showToast("Informe um nome e um identificador válido para o relé.", true);
+    return;
+  }
+  if (
+    (_WIZ.rule_type === "api_requests_15m_gt" || _WIZ.rule_type === "forbidden_api_enabled") &&
+    (!_WIZ.params.services || _WIZ.params.services.length === 0)
+  ) {
+    showToast("Selecione ou digite ao menos uma API no Passo 2.", true);
+    wizGoStep(2);
+    return;
+  }
+  try {
+    const payload = {
+      id: _WIZ.id.trim(),
+      name: _WIZ.name.trim(),
+      category: _WIZ.category,
+      rule_type: _WIZ.rule_type,
+      severity: _WIZ.severity,
+      action: _WIZ.action,
+      params: _WIZ.params || {},
+      description: _WIZ.description.trim(),
+      enabled: _WIZ.enabled,
+    };
+    await apiFetch("/api/rules", { method: "POST", body: JSON.stringify(payload) });
+    closeRuleWizard();
+    showToast(`Relé '${payload.name}' salvo e ativo!`);
+    await loadDashboard();
+  } catch (err) {
+    showToast(`Erro ao salvar relé: ${err.message}`, true);
+  }
 }
 
 loadDashboard();

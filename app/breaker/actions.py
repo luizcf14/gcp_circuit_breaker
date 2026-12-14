@@ -254,7 +254,7 @@ async def _reapply_quota_cap(ctx: ActionContext) -> tuple[bool, str]:
     }
     if ctx.params.get("dimensions"):
         ov["dimensions"] = ctx.params["dimensions"]
-    q_headers = {**ctx.headers, "X-Goog-Request-Reason": "sentinel-circuit-breaker-auto-cap"}
+    q_headers = {**ctx.headers, "X-Goog-Request-Reason": "gcp-circuit-breaker-auto-cap"}
     url = f"https://serviceusage.googleapis.com/v1beta1/projects/{ctx.project_number}/services/{svc}/consumerQuotaMetrics:importConsumerOverrides"
     resp = await ctx.client.post(
         url,
