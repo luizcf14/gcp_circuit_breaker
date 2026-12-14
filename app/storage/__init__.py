@@ -2,6 +2,7 @@
 
 from .alerts_repo import (
     acknowledge_alerts,
+    acknowledge_alerts_for_rule,
     get_alert_by_id,
     list_alerts,
     list_breaker_events,
@@ -32,6 +33,7 @@ from .telemetry_repo import (
 
 __all__ = [
     "acknowledge_alerts",
+    "acknowledge_alerts_for_rule",
     "append_llm_chat_message",
     "clear_llm_chat_messages",
     "delete_rule",

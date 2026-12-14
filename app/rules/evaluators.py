@@ -24,6 +24,7 @@ class EvalContext:
     sa_roles_baseline: dict[str, set[str]]
     prev_sa_roles_map: dict[str, list[str]]
     prev_google_agents_map: dict[str, list[str]]
+    all_rules: list[dict[str, Any]]
     recent_iam_actor: dict[str, str]
 
 
@@ -358,7 +359,15 @@ def _eval_forbidden_api_enabled(rule: dict[str, Any], ctx: EvalContext) -> list[
     enabled_set = set(ctx.posture["apis"]["enabled_services"])
     descriptors = ctx.posture["apis"].get("service_descriptors", {})
     rule_services = params.get("services")
-    target_forbidden = set(rule_services) if rule_services else (ctx.forbidden_apis - set(params.get("exclude_services", [])))
+    if rule_services:
+        target_forbidden = set(rule_services)
+    else:
+        # Exclui automaticamente qualquer API que possua seu próprio relé dedicado (mesmo quando esse relé dedicado foi desligado pelo operador!)
+        dedicated_services: set[str] = set(params.get("exclude_services", []))
+        for other_r in ctx.all_rules:
+            if other_r["id"] != rule["id"] and other_r["rule_type"] == "forbidden_api_enabled":
+                dedicated_services.update(other_r.get("params", {}).get("services") or [])
+        target_forbidden = ctx.forbidden_apis - dedicated_services
 
     out: list[ViolationTuple] = []
     for bad_api in sorted(enabled_set.intersection(target_forbidden)):

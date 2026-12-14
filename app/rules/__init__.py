@@ -18,7 +18,9 @@ def _has_open_alert(existing_alerts: list[dict[str, Any]], rule_id: str, target_
     )
 
 
-def _build_eval_context(posture: dict[str, Any], settings: dict[str, Any]) -> EvalContext:
+def _build_eval_context(
+    posture: dict[str, Any], settings: dict[str, Any], all_rules: list[dict[str, Any]]
+) -> EvalContext:
     raw_sa_baseline = settings.get("allowed_sa_roles_baseline", {}) or {}
     sa_roles_baseline = {
         str(k).strip().lower(): {str(r).strip() for r in (v or []) if str(r).strip()}
@@ -53,6 +55,7 @@ def _build_eval_context(posture: dict[str, Any], settings: dict[str, Any]) -> Ev
         sa_roles_baseline=sa_roles_baseline,
         prev_sa_roles_map=prev_quotas_iam.get("sa_roles_map", {}) or {},
         prev_google_agents_map=prev_quotas_iam.get("google_agents_roles_map", {}) or {},
+        all_rules=all_rules,
         recent_iam_actor=recent_iam_actor,
     )
 
@@ -61,9 +64,10 @@ async def evaluate_posture_and_trip(
     posture: dict[str, Any], settings: dict[str, Any]
 ) -> list[dict[str, Any]]:
     """Avalia todas as regras habilitadas sobre a coleta atual e aciona o disjuntor se aplicável."""
-    active_rules = [r for r in list_rules() if r["enabled"]]
+    all_rules = list_rules()
+    active_rules = [r for r in all_rules if r["enabled"]]
     recent_alerts = list_alerts(limit=150)
-    ctx = _build_eval_context(posture, settings)
+    ctx = _build_eval_context(posture, settings, all_rules)
     triggered: list[dict[str, Any]] = []
 
     for rule in active_rules:

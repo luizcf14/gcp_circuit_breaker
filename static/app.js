@@ -422,9 +422,40 @@ function renderTopEmergencyBanner(openAlerts, latestSnapshot, latestLlm, setting
 /* ==========================================================================
    QUADRO PRINCIPAL — BARRAMENTO 01 (APIS CRÍTICAS)
    ========================================================================== */
+function getActivelyBlockedApis(rules, settings) {
+  const allRules = rules || [];
+  const globalForbidden = new Set(settings?.forbidden_enabled_apis || []);
+  const dedicatedServices = new Set();
+  const activeBlocked = new Set();
+
+  for (const r of allRules) {
+    if (r.rule_type !== "forbidden_api_enabled") continue;
+    const svcs = r.params?.services;
+    if (Array.isArray(svcs) && svcs.length > 0) {
+      for (const s of svcs) {
+        dedicatedServices.add(s);
+        if (r.enabled) activeBlocked.add(s);
+      }
+    }
+  }
+
+  for (const r of allRules) {
+    if (r.rule_type !== "forbidden_api_enabled" || !r.enabled) continue;
+    const svcs = r.params?.services;
+    if (!Array.isArray(svcs) || svcs.length === 0) {
+      const excluded = new Set([...(r.params?.exclude_services || []), ...dedicatedServices]);
+      for (const s of globalForbidden) {
+        if (!excluded.has(s)) activeBlocked.add(s);
+      }
+    }
+  }
+  return activeBlocked;
+}
+
 function renderCriticalApisBoard(payload, settings, emergencySet = new Set()) {
   const apiMap = new Map((payload.apis?.apis || []).map((a) => [a.service, a]));
   const forbidden = new Set(settings?.forbidden_enabled_apis || []);
+  const activelyBlocked = getActivelyBlockedApis(STATE?.rules || [], settings);
 
   // Combina os circuitos padrão universais com quaisquer APIs adicionais bloqueadas ou monitoradas por relés customizados
   const circuits = [...CRITICAL_API_CIRCUITS];
@@ -432,7 +463,12 @@ function renderCriticalApisBoard(payload, settings, emergencySet = new Set()) {
   for (const svc of forbidden) {
     if (svc && !seen.has(svc)) {
       seen.add(svc);
-      circuits.push({ service: svc, label: svc.replace(".googleapis.com", ""), capNote: "Na lista de bloqueio do projeto", ref15m: 200 });
+      circuits.push({
+        service: svc,
+        label: svc.replace(".googleapis.com", ""),
+        capNote: activelyBlocked.has(svc) ? "Na lista de bloqueio do projeto" : "Relé de bloqueio desligado",
+        ref15m: 200,
+      });
     }
   }
   for (const r of STATE?.rules || []) {
@@ -466,8 +502,7 @@ function renderCriticalApisBoard(payload, settings, emergencySet = new Set()) {
 
     const isEmerg =
       emergencySet.has(item.service) ||
-      (isOn && forbidden.has(item.service)) ||
-      live.errors_4xx_15m > 150;
+      (isOn && activelyBlocked.has(item.service));
 
     const cardStateCls = isEmerg ? "is-emergency" : isOn ? "" : "is-isolated";
     const stateLabel = isEmerg ? "EMERGÊNCIA ATIVA" : isOn ? "Ligado (ON)" : "Desligado (OFF)";
@@ -475,7 +510,7 @@ function renderCriticalApisBoard(payload, settings, emergencySet = new Set()) {
     const code = `CB-API-${String(idx + 1).padStart(2, "0")}`;
     const pct = isOn ? Math.min(100, Math.max(5, Math.round((live.requests_15m / item.ref15m) * 100))) : 0;
     const nextAction = isOn ? "DISABLE_API" : "ENABLE_API";
-    const noteText = forbidden.has(item.service) ? "Bloqueada fora de uso autorizado" : item.capNote;
+    const noteText = activelyBlocked.has(item.service) ? "Bloqueada fora de uso autorizado" : item.capNote;
 
     return `
       <div class="cb-card ${cardStateCls}">
@@ -924,6 +959,7 @@ function renderBreakerEvents(events) {
 
 function renderApisTable(emergencySet = new Set()) {
   if (!STATE?.latest_snapshot) return;
+  const activelyBlocked = getActivelyBlockedApis(STATE?.rules || [], STATE?.settings || {});
   const q = (document.getElementById("apiSearchInput").value || "").toLowerCase();
   const apis = STATE.latest_snapshot.payload.apis.apis.filter((a) =>
     a.service.toLowerCase().includes(q)
@@ -932,7 +968,7 @@ function renderApisTable(emergencySet = new Set()) {
   tbody.innerHTML = apis
     .map((a) => {
       const isOn = Boolean(a.enabled);
-      const isEmerg = emergencySet.has(a.service) || a.errors_4xx_15m > 150;
+      const isEmerg = emergencySet.has(a.service) || (isOn && activelyBlocked.has(a.service));
       const nextAction = isOn ? "DISABLE_API" : "ENABLE_API";
       return `
       <tr class="${isEmerg ? "row-emergency" : ""}">
@@ -1549,7 +1585,15 @@ function renderRulesAndSettings(rules, settings) {
     .join("");
 
   const activeTag = document.activeElement?.id || "";
-  if (!activeTag.startsWith("cfg")) {
+  const isEditingRulesTab = document.getElementById("tab-rules")?.classList.contains("active");
+  const pwdBadge = document.getElementById("lblSmtpPwdStatus");
+  if (pwdBadge) {
+    pwdBadge.style.display = settings.smtp_password_configured ? "inline-block" : "none";
+  }
+
+  // Não sobrescreve nem apaga campos digitados (como a senha SMTP) durante o auto-refresh de 25s se o usuário estiver na aba Relés & Ajustes!
+  if (!window._CFG_FORM_HYDRATED || (!isEditingRulesTab && !activeTag.startsWith("cfg"))) {
+    window._CFG_FORM_HYDRATED = true;
     document.getElementById("cfgOllamaUrl").value = settings.ollama_base_url || "http://127.0.0.1:11434";
     document.getElementById("cfgLlmModel").value = settings.llm_model || "gemma4:24b";
     document.getElementById("cfgPollSec").value = settings.poll_interval_seconds || 120;
@@ -1564,11 +1608,6 @@ function renderRulesAndSettings(rules, settings) {
     document.getElementById("cfgSmtpPort").value = settings.smtp_port || 587;
     document.getElementById("cfgSmtpTls").checked = settings.smtp_use_tls !== false;
     document.getElementById("cfgSmtpUser").value = settings.smtp_username || "";
-    document.getElementById("cfgSmtpPassword").value = "";
-    const pwdBadge = document.getElementById("lblSmtpPwdStatus");
-    if (pwdBadge) {
-      pwdBadge.style.display = settings.smtp_password_configured ? "inline-block" : "none";
-    }
     document.getElementById("cfgSmtpFrom").value = settings.smtp_from || "";
     document.getElementById("cfgEmailRecipients").value = (settings.email_recipients || []).join(", ");
     document.getElementById("cfgAllowedVms").value = (settings.allowed_known_vms || []).join(", ");
@@ -1828,6 +1867,7 @@ async function saveGlobalSettings() {
   };
   await apiFetch("/api/settings", { method: "POST", body: JSON.stringify(patch) });
   document.getElementById("cfgSmtpPassword").value = "";
+  window._CFG_FORM_HYDRATED = false;
   showToast("Parâmetros salvos.");
   await loadDashboard();
 }
@@ -1929,6 +1969,7 @@ async function removeRuleById(ruleId) {
 async function adoptCurrentProjectBaseline() {
   try {
     const res = await apiFetch("/api/settings/adopt-baseline", { method: "POST" });
+    window._CFG_FORM_HYDRATED = false;
     const a = res.adopted || {};
     showToast(
       `Baseline importada do projeto: ${a.vms || 0} VMs, ${a.manual_snapshots || 0} snapshots e ${a.service_accounts_with_roles || 0} SAs com roles.`

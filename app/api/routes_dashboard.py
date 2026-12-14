@@ -16,6 +16,7 @@ from app.llm import check_ollama_status
 from app.scheduler import RUNTIME_STATE, perform_scan_cycle
 from app.storage import (
     acknowledge_alerts,
+    acknowledge_alerts_for_rule,
     delete_rule,
     get_alert_by_id,
     get_latest_snapshot,
@@ -200,13 +201,17 @@ async def api_list_rules() -> list[dict[str, Any]]:
 
 @router.post("/rules")
 async def api_save_rule(payload: RulePayload) -> dict[str, Any]:
-    return upsert_rule(payload.model_dump())
+    saved = upsert_rule(payload.model_dump())
+    if not saved["enabled"]:
+        acknowledge_alerts_for_rule(saved["id"])
+    return saved
 
 
 @router.delete("/rules/{rule_id}")
 async def api_remove_rule(rule_id: str) -> dict[str, Any]:
     if not delete_rule(rule_id):
         raise HTTPException(status_code=404, detail="Regra não encontrada.")
+    acknowledge_alerts_for_rule(rule_id)
     return {"deleted": rule_id}
 
 

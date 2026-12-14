@@ -79,11 +79,14 @@ def _build_email_message(
         accent_hex = "#D97706" if severity == "WARNING" else "#DC2626"
         subject = f"[ALERTA {severity}] ({project_id}) {title} — {target}"
 
-    sender = (
-        str(settings.get("smtp_from") or "").strip()
-        or str(settings.get("smtp_username") or "").strip()
-        or "gcp-circuit-breaker@localhost"
-    )
+    raw_from = str(settings.get("smtp_from") or "").strip()
+    raw_user = str(settings.get("smtp_username") or "").strip()
+    if raw_from:
+        sender = raw_from
+    elif "@" in raw_user:
+        sender = f"GCP Circuit Breaker <{raw_user}>"
+    else:
+        sender = raw_user or "gcp-circuit-breaker@localhost"
     raw_recipients = settings.get("email_recipients") or []
     if isinstance(raw_recipients, str):
         recipients = [e.strip() for e in raw_recipients.split(",") if e.strip()]
@@ -156,22 +159,43 @@ def _build_email_message(
     return msg
 
 
+def _extract_email_addr(raw: str) -> str:
+    txt = raw.strip()
+    if "<" in txt and ">" in txt:
+        return txt.split("<", 1)[1].split(">", 1)[0].strip()
+    return txt if "@" in txt else ""
+
+
 def _send_smtp_sync(settings: dict[str, Any], msg: EmailMessage) -> tuple[bool, str]:
     host = str(settings.get("smtp_host") or "").strip()
     port = int(settings.get("smtp_port") or 587)
     use_tls = bool(settings.get("smtp_use_tls", True))
     username = str(settings.get("smtp_username") or "").strip()
     password = str(settings.get("smtp_password") or "")
+    from_addr = _extract_email_addr(str(settings.get("smtp_from") or ""))
+
+    if not username and from_addr and password:
+        username = from_addr
 
     if not host:
         return False, "Servidor SMTP (smtp_host) não configurado."
     if not msg["To"]:
         return False, "Nenhum destinatário (email_recipients) configurado."
 
+    is_local_relay = host in ("127.0.0.1", "localhost", "::1")
+    if not is_local_relay and username and not password:
+        return (
+            False,
+            f"Senha SMTP não informada para '{username}' (sem autenticação o servidor recusa relay externo com 554 Relay access denied). Digite a senha e clique em Salvar Parâmetros.",
+        )
+    if not is_local_relay and password and not username:
+        return False, "Informe o campo 'Usuário SMTP' (e-mail completo da conta autenticada)."
+
     context = ssl.create_default_context()
     try:
         if port == 465 and use_tls:
             with smtplib.SMTP_SSL(host, port, timeout=15, context=context) as server:
+                server.ehlo()
                 if username and password:
                     server.login(username, password)
                 server.send_message(msg)

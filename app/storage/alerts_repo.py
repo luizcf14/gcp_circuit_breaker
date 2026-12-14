@@ -102,6 +102,16 @@ def acknowledge_alerts(alert_id: int | None = None) -> int:
         return cur.rowcount
 
 
+def acknowledge_alerts_for_rule(rule_id: str) -> int:
+    with DB_LOCK, get_connection() as conn:
+        cur = conn.execute(
+            "UPDATE alerts SET acknowledged = 1 WHERE rule_id = ? AND acknowledged = 0",
+            (rule_id,),
+        )
+        conn.commit()
+        return cur.rowcount
+
+
 def record_breaker_event(
     *,
     trigger_source: str,
