@@ -1206,15 +1206,17 @@ function renderApisTable(emergencySet = new Set()) {
 function renderComputeAndBuckets(payload, settings, emergencySet = new Set()) {
   const known = new Set(settings.allowed_known_vms || []);
   const vmsBody = document.getElementById("vmsTableBody");
-  vmsBody.innerHTML = payload.compute.vms
-    .map((v) => {
-      const isOn = v.status === "RUNNING";
-      const inBase = known.has(v.name);
-      const osOk = v.oslogin === "TRUE" || v.oslogin === "INHERITED_TRUE";
-      const target = `${v.zone}/${v.name}`;
-      const isEmerg = emergencySet.has(v.name) || emergencySet.has(target) || (isOn && (!inBase || v.gpus > 0));
-      const nextAction = isOn ? "STOP_VM" : "START_VM";
-      return `
+  const vmsList = payload.compute?.vms || [];
+  vmsBody.innerHTML = vmsList.length
+    ? vmsList
+        .map((v) => {
+          const isOn = v.status === "RUNNING";
+          const inBase = known.has(v.name);
+          const osOk = v.oslogin === "TRUE" || v.oslogin === "INHERITED_TRUE";
+          const target = `${v.zone}/${v.name}`;
+          const isEmerg = emergencySet.has(v.name) || emergencySet.has(target) || (isOn && (!inBase || v.gpus > 0));
+          const nextAction = isOn ? "STOP_VM" : "START_VM";
+          return `
       <tr class="${isEmerg ? "row-emergency" : ""}">
         <td>
           <div class="cell-with-icon">
@@ -1236,8 +1238,9 @@ function renderComputeAndBuckets(payload, settings, emergencySet = new Set()) {
           })}
         </td>
       </tr>`;
-    })
-    .join("");
+        })
+        .join("")
+    : `<tr><td colspan="8" style="color:var(--text-2);">Nenhuma instância Compute Engine encontrada nesta coleta. Clique em "Atualizar Telemetria" caso a sessão OAuth tenha acabado de renovar.</td></tr>`;
 
   // Renderiza painel de Snapshots e Trava IAM v2 Deny Policy
   const allowedSnaps = new Set(settings.allowed_known_snapshots || []);
@@ -1305,24 +1308,26 @@ function renderComputeAndBuckets(payload, settings, emergencySet = new Set()) {
 
   const allowedPub = new Set(settings.allowed_public_read_buckets || []);
   const bBody = document.getElementById("bucketsTableBody");
-  bBody.innerHTML = payload.buckets.buckets
-    .map((b) => {
-      const isLocked = !b.is_public && b.public_access_prevention === "enforced";
-      const isEmerg =
-        b.public_write ||
-        (b.is_public && !allowedPub.has(b.name)) ||
-        emergencySet.has(b.name) ||
-        emergencySet.has(`gs://${b.name}`);
+  const bucketsList = payload.buckets?.buckets || [];
+  bBody.innerHTML = bucketsList.length
+    ? bucketsList
+        .map((b) => {
+          const isLocked = !b.is_public && b.public_access_prevention === "enforced";
+          const isEmerg =
+            b.public_write ||
+            (b.is_public && !allowedPub.has(b.name)) ||
+            emergencySet.has(b.name) ||
+            emergencySet.has(`gs://${b.name}`);
 
-      let pubBadge = `<span class="badge badge-ok">Privado</span>`;
-      if (b.public_write) {
-        pubBadge = `<span class="badge badge-fault">ESCRITA PÚBLICA (${esc(b.public_roles.join(", "))})</span>`;
-      } else if (b.is_public) {
-        pubBadge = allowedPub.has(b.name)
-          ? `<span class="badge badge-muted">Leitura Pública Autorizada</span>`
-          : `<span class="badge badge-fault">Exposição Não Autorizada</span>`;
-      }
-      return `
+          let pubBadge = `<span class="badge badge-ok">Privado</span>`;
+          if (b.public_write) {
+            pubBadge = `<span class="badge badge-fault">ESCRITA PÚBLICA (${esc(b.public_roles.join(", "))})</span>`;
+          } else if (b.is_public) {
+            pubBadge = allowedPub.has(b.name)
+              ? `<span class="badge badge-muted">Leitura Pública Autorizada</span>`
+              : `<span class="badge badge-fault">Exposição Não Autorizada</span>`;
+          }
+          return `
       <tr class="${isEmerg ? "row-emergency" : ""}">
         <td>
           <div class="cell-with-icon">
@@ -1344,8 +1349,9 @@ function renderComputeAndBuckets(payload, settings, emergencySet = new Set()) {
           }
         </td>
       </tr>`;
-    })
-    .join("");
+        })
+        .join("")
+    : `<tr><td colspan="6" style="color:var(--text-2);">Nenhum bucket Cloud Storage encontrado nesta coleta.</td></tr>`;
 }
 
 function isClientAdminRole(roleStr) {

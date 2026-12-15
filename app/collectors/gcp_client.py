@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 import subprocess
 import time
@@ -13,7 +14,7 @@ _TOKEN_CACHE: dict[str, Any] = {"token": "", "expires_at": 0.0}
 
 
 def get_gcloud_access_token(force_refresh: bool = False) -> str:
-    """Obtém OAuth2 access token da sessão local do gcloud CLI com cache em memória (40 min)."""
+    """Obtém OAuth2 access token da sessão local do gcloud CLI com cache curto (5 min) e auto-refresh."""
     now = time.time()
     if not force_refresh and _TOKEN_CACHE["token"] and now < _TOKEN_CACHE["expires_at"]:
         return str(_TOKEN_CACHE["token"])
@@ -34,7 +35,8 @@ def get_gcloud_access_token(force_refresh: bool = False) -> str:
         raise RuntimeError("gcloud auth print-access-token retornou vazio. Execute 'gcloud auth login'.")
 
     _TOKEN_CACHE["token"] = token
-    _TOKEN_CACHE["expires_at"] = now + 2400
+    # Cache curto (300s) porque o token retornado pelo gcloud já pode estar próximo da expiração de 60 min
+    _TOKEN_CACHE["expires_at"] = now + 300
     return token
 
 
@@ -55,13 +57,22 @@ async def get_json(
     headers: dict[str, str],
     params: Any = None,
 ) -> tuple[int, Any]:
-    try:
-        resp = await client.get(url, headers=headers, params=params)
-        if resp.status_code == 200:
-            return 200, resp.json()
-        return resp.status_code, resp.text[:500]
-    except Exception as exc:
-        return 0, str(exc)
+    for attempt in range(2):
+        try:
+            resp = await client.get(url, headers=headers, params=params)
+            if resp.status_code == 200:
+                return 200, resp.json()
+            if resp.status_code == 401 and attempt == 0:
+                fresh = await asyncio.to_thread(get_gcloud_access_token, True)
+                headers["Authorization"] = f"Bearer {fresh}"
+                continue
+            return resp.status_code, resp.text[:500]
+        except Exception as exc:
+            if attempt == 0:
+                await asyncio.sleep(0.4)
+                continue
+            return 0, str(exc)
+    return 0, "unreachable"
 
 
 async def post_json(
@@ -70,10 +81,19 @@ async def post_json(
     headers: dict[str, str],
     body: dict[str, Any],
 ) -> tuple[int, Any]:
-    try:
-        resp = await client.post(url, headers=headers, json=body)
-        if resp.status_code == 200:
-            return 200, resp.json()
-        return resp.status_code, resp.text[:500]
-    except Exception as exc:
-        return 0, str(exc)
+    for attempt in range(2):
+        try:
+            resp = await client.post(url, headers=headers, json=body)
+            if resp.status_code == 200:
+                return 200, resp.json()
+            if resp.status_code == 401 and attempt == 0:
+                fresh = await asyncio.to_thread(get_gcloud_access_token, True)
+                headers["Authorization"] = f"Bearer {fresh}"
+                continue
+            return resp.status_code, resp.text[:500]
+        except Exception as exc:
+            if attempt == 0:
+                await asyncio.sleep(0.4)
+                continue
+            return 0, str(exc)
+    return 0, "unreachable"

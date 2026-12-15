@@ -27,12 +27,38 @@ _SCAN_LOCK = asyncio.Lock()
 _LLM_LOCK = asyncio.Lock()
 
 
+def _is_suspect_empty_posture(summary: dict[str, Any], prev_snapshot: dict[str, Any] | None) -> bool:
+    if (
+        summary.get("enabled_apis", 0) > 0
+        or summary.get("total_vms", 0) > 0
+        or summary.get("total_buckets", 0) > 0
+    ):
+        return False
+    if not prev_snapshot:
+        return False
+    prev_sum = prev_snapshot.get("summary") or {}
+    return bool(
+        prev_sum.get("enabled_apis", 0) > 0
+        or prev_sum.get("total_vms", 0) > 0
+        or prev_sum.get("total_buckets", 0) > 0
+    )
+
+
 async def perform_scan_cycle() -> dict[str, Any]:
     async with _SCAN_LOCK:
         RUNTIME_STATE["scan_in_progress"] = True
         try:
             settings = get_settings()
+            prev_snap = get_latest_snapshot()
             posture = await collect_full_posture(settings)
+            if _is_suspect_empty_posture(posture["summary"], prev_snap):
+                # Token OAuth expirado ou falha transitória de rede: força refresh do token e tenta novamente
+                posture = await collect_full_posture(settings, force_refresh_token=True)
+            if _is_suspect_empty_posture(posture["summary"], prev_snap):
+                raise RuntimeError(
+                    "Coleta GCP retornou zerada por falha transitória de rede ou token OAuth — preservando último snapshot válido."
+                )
+
             snap_id = save_snapshot(posture["summary"], posture)
             triggered = await evaluate_posture_and_trip(posture, settings)
             RUNTIME_STATE["last_scan_ts"] = time.time()

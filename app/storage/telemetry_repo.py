@@ -28,15 +28,23 @@ def save_snapshot(summary: dict[str, Any], payload: dict[str, Any]) -> int:
 
 def get_latest_snapshot() -> dict[str, Any] | None:
     with DB_LOCK, get_connection() as conn:
-        row = conn.execute("SELECT * FROM snapshots ORDER BY id DESC LIMIT 1").fetchone()
-    if not row:
+        rows = conn.execute("SELECT * FROM snapshots ORDER BY id DESC LIMIT 5").fetchall()
+    if not rows:
         return None
-    return {
-        "id": row["id"],
-        "captured_at": row["captured_at"],
-        "summary": json.loads(row["summary_json"]),
-        "payload": json.loads(row["payload_json"]),
-    }
+    parsed = [
+        {
+            "id": r["id"],
+            "captured_at": r["captured_at"],
+            "summary": json.loads(r["summary_json"]),
+            "payload": json.loads(r["payload_json"]),
+        }
+        for r in rows
+    ]
+    for snap in parsed:
+        s = snap["summary"]
+        if s.get("enabled_apis", 0) > 0 or s.get("total_vms", 0) > 0 or s.get("total_buckets", 0) > 0:
+            return snap
+    return parsed[0]
 
 
 def get_previous_snapshot() -> dict[str, Any] | None:

@@ -16,11 +16,13 @@ from .registry_logs import collect_registry_and_audit_logs
 from .storage_gcs import collect_buckets
 
 
-async def collect_full_posture(settings: dict[str, Any]) -> dict[str, Any]:
+async def collect_full_posture(
+    settings: dict[str, Any], *, force_refresh_token: bool = False
+) -> dict[str, Any]:
     """Executa coleta paralela completa de APIs, VMs/Firewall, Buckets, Cotas/IAM e Cloud Registry/Audit Logs."""
     project_id = settings["project_id"]
     project_number = settings["project_number"]
-    token = get_gcloud_access_token()
+    token = await asyncio.to_thread(get_gcloud_access_token, force_refresh_token)
     headers = build_gcp_headers(token, project_id)
 
     async with httpx.AsyncClient(timeout=35.0) as client:
