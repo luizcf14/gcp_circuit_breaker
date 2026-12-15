@@ -152,7 +152,15 @@ function esc(s) {
 }
 
 function escJs(s) {
-  return String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  return String(s ?? "")
+    .replace(/\\/g, "\\\\")
+    .replace(/'/g, "\\'")
+    .replace(/\r/g, "")
+    .replace(/\n/g, "\\n")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 /* Componente visual de Chave Disjuntora Bidirecional (ON / OFF) */
@@ -1516,7 +1524,6 @@ function renderLlmAuditBox(audits) {
           const canExecute =
             _isActionTargetValid(f.recommended_action, f.resource) &&
             (f.severity === "CRITICAL" || f.severity === "HIGH");
-          const askPrompt = `Explique em detalhes o achado [${f.severity} / ${f.category}] sobre '${f.resource}': "${f.indicator}" e me diga o que aparece nos logs sobre isso.`;
           return `
         <div class="row-card clickable-alert ${f.severity === "CRITICAL" ? "is-critical" : ""}" style="margin-top:12px;"
           onclick="inspectLlmFindingEvidence(${latest.id}, ${fIdx})"
@@ -1530,7 +1537,7 @@ function renderLlmAuditBox(audits) {
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;" onclick="event.stopPropagation()">
               <button type="button" class="btn btn-sm" onclick="inspectLlmFindingEvidence(${latest.id}, ${fIdx})">Ver Linha do Log ↗</button>
-              <button type="button" class="btn btn-sm" onclick="askGemmaQuick('${escJs(askPrompt)}')">Discutir no Chat</button>
+              <button type="button" class="btn btn-sm" onclick="askAboutLlmFinding(${latest.id}, ${fIdx})">Discutir no Chat</button>
               ${
                 canExecute
                   ? `<button class="btn btn-sm btn-emergency" onclick="promptCircuitSwitch('${escJs(f.recommended_action)}', '${escJs(f.resource)}', '${escJs(f.resource)}')">Executar ${esc(f.recommended_action)}</button>`
@@ -1590,7 +1597,11 @@ async function sendLlmChat(overrideMessage = null) {
   const btn = document.getElementById("btnSendChat");
   const feed = document.getElementById("llmChatFeed");
   const msg = (overrideMessage !== null ? overrideMessage : inp.value || "").trim();
-  if (!msg || _CHAT_BUSY) return;
+  if (!msg) return;
+  if (_CHAT_BUSY) {
+    showToast("Aguarde a resposta atual do Gemma 4 concluir...", true);
+    return;
+  }
 
   if (overrideMessage === null) inp.value = "";
   _CHAT_BUSY = true;
@@ -1668,8 +1679,19 @@ async function sendLlmChat(overrideMessage = null) {
 function askGemmaQuick(question) {
   switchTab("llm");
   const feed = document.getElementById("llmChatFeed");
-  if (feed) feed.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  if (feed) feed.scrollIntoView({ behavior: "smooth", block: "center" });
   sendLlmChat(question);
+}
+
+function askAboutLlmFinding(auditId, findingIdx) {
+  const audits = STATE?.llm_audits || [];
+  const audit = audits.find((a) => a.id === auditId) || audits[0];
+  const f = audit?.findings?.[findingIdx];
+  if (!f) return;
+  const prompt =
+    `Explique em detalhes o achado [${f.severity} / ${f.category}] sobre '${f.resource}' ` +
+    `(indicador: ${f.indicator}) e me diga exatamente o que aparece nos Cloud Audit Logs sobre isso e se é legítimo.`;
+  askGemmaQuick(prompt);
 }
 
 function askAboutAuditEntry(idx) {
