@@ -306,3 +306,52 @@ async def api_manual_trip(req: ManualTripRequest) -> dict[str, Any]:
         force_live=True,
         extra_params=req.extra_params,
     )
+
+
+@router.post("/forensics/inspect")
+async def api_forensics_inspect(body: dict[str, Any]) -> dict[str, Any]:
+    """Inspeciona sob demanda a linha exata do log de qualquer entrada de auditoria, IP, identidade ou evento do disjuntor."""
+    settings = get_settings()
+    proj = settings["project_id"]
+    target = str(body.get("target") or "").strip()
+    category = str(body.get("category") or "").strip()
+    title = str(body.get("title") or f"Inspeção de Log — {target}")
+    subtitle = str(body.get("subtitle") or "Registro bruto numerado linha a linha")
+    raw_record = body.get("raw_record") or body
+    extra_terms = [str(t) for t in (body.get("highlight_terms") or []) if str(t).strip()]
+    terms = [target, *extra_terms, "methodName", "principalEmail", "callerIp", "resourceName", "insertId"]
+
+    numbered_source = format_numbered_lines(raw_record, terms)
+    fetch_gcp = bool(body.get("fetch_gcp_logs", True)) and bool(target)
+    audit_logs: dict[str, Any] = {
+        "query_endpoint": "POST https://logging.googleapis.com/v2/entries:list",
+        "filter_used": "",
+        "http_status": 200,
+        "entries_count": 0,
+        "entries": [],
+    }
+    if fetch_gcp:
+        try:
+            audit_logs = await fetch_resource_audit_logs(
+                project_id=proj,
+                target_resource=target,
+                category=category,
+                lookback_days=30,
+                extra_terms=extra_terms,
+            )
+        except Exception as exc:
+            audit_logs["error"] = str(exc)
+
+    return {
+        "title": title,
+        "subtitle": subtitle,
+        "provenance": {
+            "source_kind": str(body.get("source_kind") or "CLOUD_AUDIT_LOG_ENTRY"),
+            "source_title": str(body.get("source_title") or "Entrada Coletada dos Cloud Audit Logs (GCP)"),
+            "gcp_endpoint": f"POST https://logging.googleapis.com/v2/entries:list (projects/{proj})",
+            "collector_ref": "app/collectors/forensics.py :: format_numbered_lines()",
+            "evaluator_ref": category or "Inspeção Direta",
+            "numbered_source": numbered_source,
+        },
+        "audit_logs": audit_logs,
+    }

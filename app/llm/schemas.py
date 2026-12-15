@@ -74,6 +74,7 @@ def build_audit_system_prompt(settings: dict[str, Any]) -> str:
         "Contexto legítimo importante (evite falsos positivos):\n"
         f"{admins_line}"
         f"{buckets_line}"
+        "- Os e-mails listados em 'authorized_project_iam_users' já são membros humanos legítimos cadastrados no IAM do projeto: leituras normais de Console/navegador como 'SearchProjects' feitas por eles NÃO são invasão.\n"
         "- Em 'protective_quota_caps', 'protected: true' ou 'effective_limit: 0' significa que a cota está protegida/zerada (NÃO é problema!). Só reporte risco em cotas se 'effective_limit' for -1 (ilimitado) em uma API crítica.\n"
         "- Em 'api_keys', chaves com 'is_unrestricted: false' e 'restricted_to' preenchido já estão devidamente restritas e seguras (NÃO reporte como anomalia!). Só alerte API Keys se 'is_unrestricted' for true.\n"
         "- Se não houver anomalia real, classifique status='NORMAL', risk_score baixo (0 a 15) e deixe findings=[] ou recommended_action='NONE'. Nunca recomende STOP_VM se o resource não for o nome exato de uma VM.\n\n"

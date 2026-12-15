@@ -59,6 +59,23 @@ def list_llm_audits(limit: int = 25) -> list[dict[str, Any]]:
     ]
 
 
+def get_llm_audit_by_id(audit_id: int) -> dict[str, Any] | None:
+    with DB_LOCK, get_connection() as conn:
+        r = conn.execute("SELECT * FROM llm_audits WHERE id = ?", (audit_id,)).fetchone()
+    if not r:
+        return None
+    return {
+        "id": r["id"],
+        "audited_at": r["audited_at"],
+        "model": r["model"],
+        "risk_score": r["risk_score"],
+        "status": r["status"],
+        "summary": r["summary"],
+        "findings": json.loads(r["findings_json"]),
+        "context_stats": json.loads(r["raw_context_stats_json"]),
+    }
+
+
 def append_llm_chat_message(role: str, content: str, model: str = "") -> int:
     now = utc_now_iso()
     with DB_LOCK, get_connection() as conn:

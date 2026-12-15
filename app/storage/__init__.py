@@ -13,6 +13,7 @@ from .connection import init_db, utc_now_iso
 from .llm_repo import (
     append_llm_chat_message,
     clear_llm_chat_messages,
+    get_llm_audit_by_id,
     list_llm_audits,
     list_llm_chat_messages,
     save_llm_audit,
@@ -39,6 +40,7 @@ __all__ = [
     "delete_rule",
     "get_alert_by_id",
     "get_latest_snapshot",
+    "get_llm_audit_by_id",
     "get_previous_snapshot",
     "get_settings",
     "init_db",

@@ -76,6 +76,31 @@ async def collect_registry_and_audit_logs(
     if st_log == 200 and isinstance(log_data, dict):
         for idx, entry in enumerate(log_data.get("entries", [])):
             pp = entry.get("protoPayload", {})
+            raw_sanitized = {
+                "insertId": entry.get("insertId", ""),
+                "logName": entry.get("logName", ""),
+                "timestamp": entry.get("timestamp", ""),
+                "receiveTimestamp": entry.get("receiveTimestamp", ""),
+                "severity": entry.get("severity", "INFO"),
+                "resource": entry.get("resource", {}),
+                "protoPayload": {
+                    "@type": pp.get("@type", ""),
+                    "serviceName": pp.get("serviceName", ""),
+                    "methodName": pp.get("methodName", ""),
+                    "resourceName": pp.get("resourceName", ""),
+                    "authenticationInfo": {
+                        "principalEmail": pp.get("authenticationInfo", {}).get("principalEmail", ""),
+                    },
+                    "requestMetadata": {
+                        "callerIp": pp.get("requestMetadata", {}).get("callerIp", ""),
+                        "callerSuppliedUserAgent": pp.get("requestMetadata", {}).get("callerSuppliedUserAgent", ""),
+                    },
+                    "authorizationInfo": pp.get("authorizationInfo", []),
+                    "request": pp.get("request", {}),
+                    "serviceData": pp.get("serviceData", {}),
+                    "status": pp.get("status", {}),
+                },
+            }
             audit_entries.append(
                 {
                     "entry_index": idx + 1,
@@ -90,6 +115,7 @@ async def collect_registry_and_audit_logs(
                     "caller_ip": pp.get("requestMetadata", {}).get("callerIp", ""),
                     "user_agent": pp.get("requestMetadata", {}).get("callerSuppliedUserAgent", "")[:120],
                     "status": pp.get("status", {}),
+                    "raw_entry": raw_sanitized,
                 }
             )
 

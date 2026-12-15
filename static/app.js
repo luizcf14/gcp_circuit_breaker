@@ -833,90 +833,202 @@ async function inspectAlertEvidence(alertId) {
   try {
     const data = await apiFetch(`/api/alerts/${alertId}/evidence`);
     const { alert, provenance, audit_logs } = data;
-    const matchedSrc = (provenance.numbered_source?.matched_lines || []).map((n) => `L${String(n).padStart(2, "0")}`).join(", ") || "—";
-
-    titleEl.textContent = `${alert.rule_name} (${alert.target_resource})`;
-    subEl.textContent = `Alerta #${alert.id} • Detectado em ${fmtDate(alert.created_at)} • Severidade ${alert.severity}`;
-
-    const logsHtml =
-      audit_logs && audit_logs.entries && audit_logs.entries.length > 0
-        ? audit_logs.entries
-            .map((entry) => {
-              const hitLines = (entry.numbered_log?.matched_lines || [])
-                .map((n) => `L${String(n).padStart(2, "0")}`)
-                .join(", ");
-              return `
-                <div class="audit-entry-card">
-                  <div class="audit-entry-head">
-                    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                      <span class="badge badge-ok">LOG #${entry.index}</span>
-                      <strong>${esc(entry.method || entry.service)}</strong>
-                      <span class="code-dim">insertId: ${esc(entry.insert_id || "—")}</span>
-                      <span class="code-dim">Linhas: ${esc(hitLines || "—")}</span>
-                    </div>
-                    <span style="font-family:var(--font-mono); font-size:12px; color:var(--text-2);">${fmtDate(entry.timestamp)}</span>
-                  </div>
-                  <div style="padding:10px 16px; font-size:13px; color:var(--text-2); border-bottom:1px solid var(--border); display:flex; gap:18px; flex-wrap:wrap;">
-                    <span>Autor: <code>${esc(entry.principal || "sistema")}</code></span>
-                    <span>IP: <code>${esc(entry.caller_ip || "internal")}</code></span>
-                    <span>Log: <code>${esc(entry.log_name.split("/").slice(-1)[0] || entry.log_name)}</code></span>
-                  </div>
-                  ${renderNumberedCodeBlock(entry.numbered_log)}
-                </div>`;
-            })
-            .join("")
-        : `<div class="prov-box" style="color:var(--text-2);">
-            Nenhum evento administrativo recente encontrado no Cloud Audit Logs para <code>${esc(alert.target_resource)}</code> nos últimos 30 dias (a detecção veio diretamente da inspeção de estado/métrica mostrada no Bloco 1 acima).
-            ${audit_logs?.filter_used ? `<div style="margin-top:8px; font-family:var(--font-mono); font-size:11.5px; color:var(--text-3);">Filtro executado: ${esc(audit_logs.filter_used)}</div>` : ""}
-          </div>`;
-
-    bodyEl.innerHTML = `
-      <div>
-        <div style="font-size:15px; font-weight:700; margin-bottom:10px;">
-          1. De onde esta informação foi obtida (Fonte Primária da Detecção)
-        </div>
-        <div class="prov-meta-grid">
-          <div class="prov-box">
-            <div class="prov-label">Origem / Mecanismo de Detecção</div>
-            <div class="prov-val">${esc(provenance.source_title || provenance.source_kind)}</div>
-          </div>
-          <div class="prov-box">
-            <div class="prov-label">Endpoint GCP Consultado</div>
-            <div class="prov-val">${esc(provenance.gcp_endpoint || "—")}</div>
-          </div>
-          <div class="prov-box">
-            <div class="prov-label">Coletor &amp; Regra Local</div>
-            <div class="prov-val">${esc(provenance.collector_ref || "")} &rarr; ${esc(provenance.evaluator_ref || alert.rule_id)}</div>
-          </div>
-          <div class="prov-box">
-            <div class="prov-label">Linhas Exatas da Evidência no Payload</div>
-            <div class="prov-val" style="color:#FCA5A5; font-weight:700;">${esc(matchedSrc)} (de ${provenance.numbered_source?.total_lines || 0} linhas)</div>
-          </div>
-        </div>
-        ${renderNumberedCodeBlock(provenance.numbered_source)}
-      </div>
-
-      <div>
-        <div style="display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
-          <div style="font-size:15px; font-weight:700;">
-            2. Logs Correlacionados no Cloud Audit Logs (${audit_logs?.entries_count || 0} registro(s))
-          </div>
-          <span style="font-family:var(--font-mono); font-size:11.5px; color:var(--text-3);">
-            ${esc(audit_logs?.query_endpoint || "")}
-          </span>
-        </div>
-        ${
-          audit_logs?.filter_used
-            ? `<div class="prov-box" style="margin-bottom:12px;">
-                <div class="prov-label">Filtro Cloud Logging Executado</div>
-                <div class="prov-val">${esc(audit_logs.filter_used)}</div>
-              </div>`
-            : ""
-        }
-        ${logsHtml}
-      </div>`;
+    _renderEvidenceModalData({
+      titleText: `${alert.rule_name} (${alert.target_resource})`,
+      subText: `Alerta #${alert.id} • Detectado em ${fmtDate(alert.created_at)} • Severidade ${alert.severity}`,
+      targetLabel: alert.target_resource,
+      provenance,
+      audit_logs,
+    });
   } catch (err) {
     bodyEl.innerHTML = `<div class="prov-box" style="border-color:var(--emerg-border); color:#FCA5A5;">Falha ao carregar evidência forense: ${esc(err.message)}</div>`;
+  }
+}
+
+function _renderEvidenceModalData({ titleText, subText, targetLabel, provenance, audit_logs }) {
+  const titleEl = document.getElementById("evTitle");
+  const subEl = document.getElementById("evSubtitle");
+  const bodyEl = document.getElementById("evBody");
+
+  const matchedSrc =
+    (provenance?.numbered_source?.matched_lines || []).map((n) => `L${String(n).padStart(2, "0")}`).join(", ") || "—";
+
+  titleEl.textContent = titleText;
+  subEl.textContent = subText;
+
+  const logsHtml =
+    audit_logs && audit_logs.entries && audit_logs.entries.length > 0
+      ? audit_logs.entries
+          .map((entry) => {
+            const hitLines = (entry.numbered_log?.matched_lines || [])
+              .map((n) => `L${String(n).padStart(2, "0")}`)
+              .join(", ");
+            return `
+              <div class="audit-entry-card">
+                <div class="audit-entry-head">
+                  <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <span class="badge badge-ok">LOG #${entry.index}</span>
+                    <strong>${esc(entry.method || entry.service)}</strong>
+                    <span class="code-dim">insertId: ${esc(entry.insert_id || "—")}</span>
+                    <span class="code-dim">Linhas lidas: ${esc(hitLines || "—")}</span>
+                  </div>
+                  <span style="font-family:var(--font-mono); font-size:12px; color:var(--text-2);">${fmtDate(entry.timestamp)}</span>
+                </div>
+                <div style="padding:10px 16px; font-size:13px; color:var(--text-2); border-bottom:1px solid var(--border); display:flex; gap:18px; flex-wrap:wrap;">
+                  <span>Autor: <code>${esc(entry.principal || "sistema")}</code></span>
+                  <span>IP: <code>${esc(entry.caller_ip || "internal")}</code></span>
+                  <span>Log: <code>${esc(entry.log_name.split("/").slice(-1)[0] || entry.log_name)}</code></span>
+                </div>
+                ${renderNumberedCodeBlock(entry.numbered_log)}
+              </div>`;
+          })
+          .join("")
+      : `<div class="prov-box" style="color:var(--text-2);">
+          Nenhum registro adicional retornado nos Cloud Audit Logs para <code>${esc(targetLabel)}</code> nos últimos 30 dias (consulte o payload primário numerado no Bloco 1 acima).
+          ${audit_logs?.filter_used ? `<div style="margin-top:8px; font-family:var(--font-mono); font-size:11.5px; color:var(--text-3);">Filtro executado: ${esc(audit_logs.filter_used)}</div>` : ""}
+        </div>`;
+
+  bodyEl.innerHTML = `
+    <div>
+      <div style="font-size:15px; font-weight:700; margin-bottom:10px;">
+        1. Registro Primário Onde a Informação Foi Lida (Numerado Linha a Linha)
+      </div>
+      <div class="prov-meta-grid">
+        <div class="prov-box">
+          <div class="prov-label">Origem / Mecanismo de Leitura</div>
+          <div class="prov-val">${esc(provenance.source_title || provenance.source_kind)}</div>
+        </div>
+        <div class="prov-box">
+          <div class="prov-label">Endpoint GCP Consultado</div>
+          <div class="prov-val">${esc(provenance.gcp_endpoint || "—")}</div>
+        </div>
+        <div class="prov-box">
+          <div class="prov-label">Coletor &amp; Avaliador</div>
+          <div class="prov-val">${esc(provenance.collector_ref || "")} &rarr; ${esc(provenance.evaluator_ref || "")}</div>
+        </div>
+        <div class="prov-box">
+          <div class="prov-label">Linhas Exatas da Evidência</div>
+          <div class="prov-val" style="color:#FCA5A5; font-weight:700;">${esc(matchedSrc)} (de ${provenance.numbered_source?.total_lines || 0} linhas)</div>
+        </div>
+      </div>
+      ${renderNumberedCodeBlock(provenance.numbered_source)}
+    </div>
+
+    <div>
+      <div style="display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:10px;">
+        <div style="font-size:15px; font-weight:700;">
+          2. Logs Brutos Originais no Cloud Audit Logs (${audit_logs?.entries_count || 0} registro(s))
+        </div>
+        <span style="font-family:var(--font-mono); font-size:11.5px; color:var(--text-3);">
+          ${esc(audit_logs?.query_endpoint || "")}
+        </span>
+      </div>
+      ${
+        audit_logs?.filter_used
+          ? `<div class="prov-box" style="margin-bottom:12px;">
+              <div class="prov-label">Filtro Cloud Logging Executado</div>
+              <div class="prov-val">${esc(audit_logs.filter_used)}</div>
+            </div>`
+          : ""
+      }
+      ${logsHtml}
+    </div>`;
+}
+
+async function inspectLlmFindingEvidence(auditId, findingIdx) {
+  const modal = document.getElementById("evidenceModal");
+  document.getElementById("evTitle").textContent = `Carregando linha do log do achado Gemma 4...`;
+  document.getElementById("evSubtitle").textContent = "Localizando registro exato no snapshot e consultando Cloud Audit Logs na GCP...";
+  document.getElementById("evBody").innerHTML = `<div style="color:var(--text-2); padding:12px 0;">Buscando linhas numeradas do log...</div>`;
+  modal.classList.add("open");
+
+  try {
+    const data = await apiFetch(`/api/llm/audits/${auditId}/findings/${findingIdx}/evidence`);
+    _renderEvidenceModalData({
+      titleText: data.title,
+      subText: data.subtitle,
+      targetLabel: data.title,
+      provenance: data.provenance,
+      audit_logs: data.audit_logs,
+    });
+  } catch (err) {
+    document.getElementById("evBody").innerHTML = `<div class="prov-box" style="border-color:var(--emerg-border); color:#FCA5A5;">Falha ao carregar linha do log: ${esc(err.message)}</div>`;
+  }
+}
+
+async function inspectAuditLogEntry(idx) {
+  const entries = STATE?.latest_snapshot?.payload?.registry?.audit_entries || [];
+  const e = entries[idx];
+  if (!e) return;
+
+  const modal = document.getElementById("evidenceModal");
+  document.getElementById("evTitle").textContent = `Carregando linha do log — ${e.method || e.service}...`;
+  document.getElementById("evSubtitle").textContent = "Formatando entrada bruta numerada linha a linha...";
+  document.getElementById("evBody").innerHTML = `<div style="color:var(--text-2); padding:12px 0;">Carregando registro completo...</div>`;
+  modal.classList.add("open");
+
+  try {
+    const data = await apiFetch("/api/forensics/inspect", {
+      method: "POST",
+      body: JSON.stringify({
+        title: `Log de Auditoria — ${e.method || e.service}`,
+        subtitle: `${fmtDate(e.timestamp)} • Autor: ${e.principal || "sistema"} • IP: ${e.caller_ip || "internal"}`,
+        target: e.principal || e.resource || e.service,
+        category: e.principal && e.principal.includes("@") ? "IAM" : "",
+        source_kind: "CLOUD_AUDIT_LOG_ENTRY",
+        source_title: `Registro Coletado em ${e.log_name || "cloudaudit.googleapis.com"}`,
+        raw_record: e.raw_entry || e,
+        highlight_terms: [e.principal, e.method, e.caller_ip, e.insert_id, e.resource].filter(Boolean),
+        fetch_gcp_logs: !e.raw_entry,
+      }),
+    });
+    _renderEvidenceModalData({
+      titleText: data.title,
+      subText: data.subtitle,
+      targetLabel: e.principal || e.resource || e.service,
+      provenance: data.provenance,
+      audit_logs: data.audit_logs,
+    });
+  } catch (err) {
+    document.getElementById("evBody").innerHTML = `<div class="prov-box" style="border-color:var(--emerg-border); color:#FCA5A5;">Falha ao inspecionar log: ${esc(err.message)}</div>`;
+  }
+}
+
+async function inspectBreakerEvent(idx) {
+  const events = STATE?.breaker_events || [];
+  const ev = events[idx];
+  if (!ev) return;
+
+  const modal = document.getElementById("evidenceModal");
+  document.getElementById("evTitle").textContent = `Inspecionando evento — ${ev.action} (${ev.target_resource})...`;
+  document.getElementById("evSubtitle").textContent = "Consultando registro de acionamento e logs da GCP...";
+  document.getElementById("evBody").innerHTML = `<div style="color:var(--text-2); padding:12px 0;">Buscando Cloud Audit Logs correlacionados...</div>`;
+  modal.classList.add("open");
+
+  try {
+    const data = await apiFetch("/api/forensics/inspect", {
+      method: "POST",
+      body: JSON.stringify({
+        title: `Evento do Disjuntor — ${ev.action} em ${ev.target_resource}`,
+        subtitle: `${fmtDate(ev.executed_at)} • Modo: ${ev.mode} • Gatilho: ${ev.trigger_source}`,
+        target: ev.target_resource,
+        category: ev.target_resource.includes("@") ? "IAM" : ev.target_resource.endsWith(".googleapis.com") ? "APIS" : "",
+        source_kind: "BREAKER_EXECUTION_LOG",
+        source_title: "Registro de Acionamento do GCP Circuit Breaker",
+        raw_record: ev,
+        highlight_terms: [ev.action, ev.target_resource, ev.trigger_source],
+        fetch_gcp_logs: true,
+      }),
+    });
+    _renderEvidenceModalData({
+      titleText: data.title,
+      subText: data.subtitle,
+      targetLabel: ev.target_resource,
+      provenance: data.provenance,
+      audit_logs: data.audit_logs,
+    });
+  } catch (err) {
+    document.getElementById("evBody").innerHTML = `<div class="prov-box" style="border-color:var(--emerg-border); color:#FCA5A5;">Falha ao inspecionar evento: ${esc(err.message)}</div>`;
   }
 }
 
@@ -936,19 +1048,23 @@ function renderBreakerEvents(events) {
             <th>Ação</th>
             <th>Alvo</th>
             <th>Resultado</th>
+            <th>Log</th>
           </tr>
         </thead>
         <tbody>
           ${events
             .slice(0, 25)
             .map(
-              (e) => `
-            <tr>
+              (e, idx) => `
+            <tr class="clickable-alert" onclick="inspectBreakerEvent(${idx})" title="Clique para ver o registro e a linha do log na GCP">
               <td style="white-space:nowrap; color:var(--text-3); font-size:12px;">${fmtDate(e.executed_at)}</td>
               <td><span class="badge ${e.mode === "DRY_RUN" ? "badge-muted" : "badge-fault"}">${esc(e.mode)}</span></td>
               <td><code>${esc(e.action)}</code></td>
               <td><span class="code-dim">${esc(e.target_resource)}</span></td>
               <td style="color:var(--text-2); font-size:12px;">${esc(e.result_message)}</td>
+              <td onclick="event.stopPropagation()">
+                <button type="button" class="btn btn-sm" onclick="inspectBreakerEvent(${idx})">Ver Linha do Log ↗</button>
+              </td>
             </tr>`
             )
             .join("")}
@@ -1352,7 +1468,7 @@ function renderRegistryAndAuditLogs(payload) {
     ? entries
         .map(
           (e, idx) => `
-        <tr>
+        <tr class="clickable-alert" onclick="inspectAuditLogEntry(${idx})" title="Clique para abrir o JSON completo numerado linha a linha">
           <td style="white-space:nowrap; color:var(--text-2); font-size:13px;">${fmtDate(e.timestamp)}</td>
           <td><code>${esc(e.principal || "sistema")}</code></td>
           <td>
@@ -1360,8 +1476,11 @@ function renderRegistryAndAuditLogs(payload) {
             <span style="font-size:12.5px; color:var(--text-2);">${esc(e.method)}</span>
           </td>
           <td><span class="code-dim">${esc(e.caller_ip || "internal")}</span></td>
-          <td>
-            <button type="button" class="btn btn-sm" onclick="askAboutAuditEntry(${idx})">Perguntar à IA</button>
+          <td onclick="event.stopPropagation()">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" onclick="inspectAuditLogEntry(${idx})">Ver Linha do Log ↗</button>
+              <button type="button" class="btn btn-sm" onclick="askAboutAuditEntry(${idx})">Perguntar à IA</button>
+            </div>
           </td>
         </tr>`
         )
@@ -1393,20 +1512,24 @@ function renderLlmAuditBox(audits) {
     latest.status === "CRITICAL" ? "badge-fault" : latest.status === "NORMAL" ? "badge-ok" : "badge-warn";
   const findingsHtml = (latest.findings || []).length
     ? latest.findings
-        .map((f) => {
+        .map((f, fIdx) => {
           const canExecute =
             _isActionTargetValid(f.recommended_action, f.resource) &&
             (f.severity === "CRITICAL" || f.severity === "HIGH");
           const askPrompt = `Explique em detalhes o achado [${f.severity} / ${f.category}] sobre '${f.resource}': "${f.indicator}" e me diga o que aparece nos logs sobre isso.`;
           return `
-        <div class="row-card ${f.severity === "CRITICAL" ? "is-critical" : ""}" style="margin-top:12px;">
+        <div class="row-card clickable-alert ${f.severity === "CRITICAL" ? "is-critical" : ""}" style="margin-top:12px;"
+          onclick="inspectLlmFindingEvidence(${latest.id}, ${fIdx})"
+          title="Clique para consultar o log bruto e a linha exata onde o Gemma 4 leu esta informação">
           <div class="row-top">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span class="badge ${f.severity === "CRITICAL" ? "badge-fault" : f.severity === "HIGH" ? "badge-warn" : "badge-muted"}">${esc(f.severity)}</span>
               <strong>${esc(f.category)}</strong>
               <span class="code-dim">${esc(f.resource)}</span>
+              <span class="inspect-hint">Ver Linha do Log ↗</span>
             </div>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;" onclick="event.stopPropagation()">
+              <button type="button" class="btn btn-sm" onclick="inspectLlmFindingEvidence(${latest.id}, ${fIdx})">Ver Linha do Log ↗</button>
               <button type="button" class="btn btn-sm" onclick="askGemmaQuick('${escJs(askPrompt)}')">Discutir no Chat</button>
               ${
                 canExecute

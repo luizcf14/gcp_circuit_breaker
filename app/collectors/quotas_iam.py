@@ -92,6 +92,7 @@ async def collect_quotas_and_iam(
 
     project_roles_by_sa: dict[str, set[str]] = {}
     google_agents_roles_map: dict[str, list[str]] = {}
+    project_iam_users: dict[str, set[str]] = {}
 
     def _is_google_internal_agent(email: str) -> bool:
         e = email.lower()
@@ -107,6 +108,10 @@ async def collect_quotas_and_iam(
                     sa_email = member.split(":", 1)[1].strip()
                     if sa_email and ".svc.id.goog[" not in sa_email:
                         project_roles_by_sa.setdefault(sa_email, set()).add(role)
+                elif member.startswith("user:"):
+                    u_email = member.split(":", 1)[1].strip()
+                    if u_email:
+                        project_iam_users.setdefault(u_email, set()).add(role)
 
     for sa_email, rset in project_roles_by_sa.items():
         if _is_google_internal_agent(sa_email):
@@ -273,6 +278,7 @@ async def collect_quotas_and_iam(
         "service_accounts": sa_list,
         "sa_roles_map": sa_roles_map,
         "google_agents_roles_map": google_agents_roles_map,
+        "project_iam_users": {u: sorted(rs) for u, rs in sorted(project_iam_users.items())},
         "api_keys": api_keys,
         "cloudbuild_roles": sorted(project_roles_by_sa.get(cb_email, set())),
     }

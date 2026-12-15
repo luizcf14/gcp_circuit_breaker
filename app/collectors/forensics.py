@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
 
 from .gcp_client import build_gcp_headers, get_gcloud_access_token, post_json
+
+_IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
 
 def format_numbered_lines(obj: Any, highlight_terms: list[str]) -> dict[str, Any]:
@@ -35,17 +38,25 @@ def format_numbered_lines(obj: Any, highlight_terms: list[str]) -> dict[str, Any
 
 
 async def fetch_resource_audit_logs(
-    project_id: str, target_resource: str, category: str = "", lookback_days: int = 30
+    project_id: str,
+    target_resource: str,
+    category: str = "",
+    lookback_days: int = 30,
+    extra_terms: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Consulta o Cloud Logging (cloudaudit.googleapis.com) para o recurso do alerta e retorna o log bruto numerado."""
+    """Consulta o Cloud Logging (cloudaudit.googleapis.com) para o recurso/principal/IP/método e retorna o log bruto numerado."""
     token = get_gcloud_access_token()
     headers = build_gcp_headers(token, project_id)
     since_iso = (datetime.now(timezone.utc) - timedelta(days=lookback_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     clean_target = target_resource.replace("gs://", "").strip()
     cat = category.upper()
+    extra = [t.strip() for t in (extra_terms or []) if t and t.strip()]
+    ip_matches = _IPV4_RE.findall(" ".join([clean_target, *extra]))
 
-    if clean_target.endswith(".googleapis.com") or cat == "APIS":
+    if _IPV4_RE.fullmatch(clean_target):
+        res_clause = f'protoPayload.requestMetadata.callerIp="{clean_target}"'
+    elif clean_target.endswith(".googleapis.com") or cat == "APIS":
         res_clause = (
             f'(protoPayload.resourceName:"{clean_target}" '
             f'OR protoPayload.serviceName="{clean_target}")'
@@ -65,15 +76,22 @@ async def fetch_resource_audit_logs(
             f'OR resource.labels.bucket_name="{clean_target}")'
         )
     elif "@" in clean_target or cat == "IAM":
+        ip_or = f' OR protoPayload.requestMetadata.callerIp="{ip_matches[0]}"' if ip_matches else ""
         res_clause = (
             f'(protoPayload.resourceName:"{clean_target}" '
             f'OR protoPayload.authenticationInfo.principalEmail="{clean_target}" '
             f'OR protoPayload.serviceData.policyDelta.bindingDeltas.member="serviceAccount:{clean_target}" '
-            f'OR (protoPayload.methodName:"SetIamPolicy" AND "{clean_target}"))'
+            f'OR protoPayload.serviceData.policyDelta.bindingDeltas.member="user:{clean_target}" '
+            f'OR (protoPayload.methodName:"SetIamPolicy" AND "{clean_target}"){ip_or})'
         )
     else:
         base_token = clean_target.split("/")[-1]
-        res_clause = f'protoPayload.resourceName:"{base_token}"'
+        ip_or = f' OR protoPayload.requestMetadata.callerIp="{ip_matches[0]}"' if ip_matches else ""
+        res_clause = (
+            f'(protoPayload.resourceName:"{base_token}" '
+            f'OR protoPayload.methodName:"{base_token}" '
+            f'OR protoPayload.authenticationInfo.principalEmail:"{base_token}"{ip_or})'
+        )
 
     log_filter = f'logName:"cloudaudit.googleapis.com" AND timestamp>="{since_iso}" AND {res_clause}'
     body = {
@@ -116,6 +134,7 @@ async def fetch_resource_audit_logs(
             }
             highlight_terms = [
                 clean_target,
+                *extra,
                 "methodName",
                 "principalEmail",
                 "callerIp",

@@ -91,6 +91,7 @@ def _build_compact_audit_payload(posture: dict[str, Any], settings: dict[str, An
             for k in posture["quotas_iam"].get("api_keys", [])
         ],
         "user_sa_keys": posture["quotas_iam"]["user_managed_keys_total"],
+        "authorized_project_iam_users": list((posture["quotas_iam"].get("project_iam_users") or {}).keys()),
         "sa_roles_active": {
             s["email"]: s["roles"]
             for s in posture["quotas_iam"]["service_accounts"]
