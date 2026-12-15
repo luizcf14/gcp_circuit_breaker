@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import httpx
@@ -12,6 +13,80 @@ from app.storage import record_alert, save_llm_audit
 
 from .ollama_client import check_ollama_status, extract_json_object, resolve_effective_model
 from .schemas import LLMAuditResponse, build_audit_system_prompt
+
+
+def _extract_observed_ips(posture: dict[str, Any]) -> list[dict[str, Any]]:
+    ip_map: dict[str, dict[str, Any]] = {}
+    for entry in posture.get("registry", {}).get("audit_entries", []):
+        raw_ip = str(entry.get("caller_ip") or "").strip()
+        if not raw_ip or raw_ip in ("internal", "gce-internal-metadata"):
+            continue
+        rec = ip_map.setdefault(raw_ip, {"ip": raw_ip, "principals": set(), "methods": set(), "count": 0})
+        if entry.get("principal"):
+            rec["principals"].add(entry["principal"])
+        if entry.get("method"):
+            rec["methods"].add(entry["method"].split(".")[-1])
+        rec["count"] += 1
+
+    out = [
+        {
+            "ip": k,
+            "principals": sorted(v["principals"])[:4],
+            "methods": sorted(v["methods"])[:4],
+            "count": v["count"],
+        }
+        for k, v in ip_map.items()
+    ]
+    out.sort(key=lambda x: (-x["count"], x["ip"]))
+    return out
+
+
+def _enrich_finding_ip(finding: Any, posture: dict[str, Any]) -> str:
+    existing = str(getattr(finding, "caller_ip", "") or "").strip()
+    ip_in_text = re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", f"{existing} {finding.resource} {finding.indicator}")
+    matched_ips: list[str] = []
+    for ip in ip_in_text:
+        if ip not in matched_ips:
+            matched_ips.append(ip)
+
+    res_low = finding.resource.strip().lower()
+    ind_tokens = [
+        t.lower()
+        for t in re.findall(r"[A-Za-z0-9_.:@/-]{4,}", finding.indicator)
+        if t.lower() not in ("para", "como", "sobre", "pelo", "pela")
+    ]
+
+    # 1. Correlaciona com Cloud Audit Logs
+    fallback_internal: list[str] = []
+    for entry in posture.get("registry", {}).get("audit_entries", []):
+        cip = str(entry.get("caller_ip") or "").strip()
+        if not cip:
+            continue
+        blob = f"{entry.get('principal','')} {entry.get('resource','')} {entry.get('service','')} {entry.get('method','')}".lower()
+        is_hit = (res_low and res_low in blob) or any(tok in blob for tok in ind_tokens)
+        if is_hit:
+            if cip not in ("internal", "gce-internal-metadata"):
+                if cip not in matched_ips:
+                    matched_ips.append(cip)
+            elif cip not in fallback_internal:
+                fallback_internal.append(cip)
+
+    # 2. Correlaciona com IPs de VMs caso o recurso seja uma instância Compute Engine
+    for vm in posture.get("compute", {}).get("vms", []):
+        vname = str(vm.get("name") or "").lower()
+        if vname and (res_low == vname or res_low.endswith(f"/{vname}")):
+            if vm.get("external_ip") and vm["external_ip"] not in matched_ips:
+                matched_ips.append(f"{vm['external_ip']} (VM ext)")
+            if vm.get("internal_ip") and vm["internal_ip"] not in matched_ips:
+                matched_ips.append(f"{vm['internal_ip']} (VM int)")
+
+    if matched_ips:
+        return ", ".join(matched_ips[:4])
+    if existing:
+        return existing
+    if fallback_internal:
+        return fallback_internal[0]
+    return ""
 
 
 def _build_compact_audit_payload(posture: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
@@ -64,7 +139,11 @@ def _build_compact_audit_payload(posture: dict[str, Any], settings: dict[str, An
             if a["requests_24h"] > 0 or a["requests_15m"] > 0
         ],
         "non_baseline_vms": [
-            v["name"]
+            {
+                "name": v["name"],
+                "external_ip": v.get("external_ip", ""),
+                "internal_ip": v.get("internal_ip", ""),
+            }
             for v in posture["compute"]["vms"]
             if v["status"] == "RUNNING" and v["name"] not in settings.get("allowed_known_vms", [])
         ],
@@ -98,6 +177,7 @@ def _build_compact_audit_payload(posture: dict[str, Any], settings: dict[str, An
             if s.get("roles")
         },
         "artifact_registry": compact_repos,
+        "caller_ips_observed": _extract_observed_ips(posture)[:15],
         "audit_logs_summary": list(agg_logs.values())[:20],
     }
 
@@ -110,11 +190,13 @@ async def run_llm_registry_and_log_audit(
     model = str(settings.get("llm_model", "gemma4:24b"))
 
     ollama_info = await check_ollama_status(base_url, model)
+    observed_ips = _extract_observed_ips(posture)
     context_stats = {
         "repositories_inspected": posture["registry"]["repositories_count"],
         "audit_logs_inspected": posture["registry"]["audit_entries_count"],
         "top_apis_inspected": min(15, len(posture["apis"]["apis"])),
         "running_vms": posture["summary"]["running_vms"],
+        "observed_ips": observed_ips[:15],
     }
 
     if not ollama_info["online"]:
@@ -214,6 +296,7 @@ async def run_llm_registry_and_log_audit(
         f"gs://{b['name']}" for b in posture["buckets"]["buckets"]
     }
     for finding in parsed.findings:
+        finding.caller_ip = _enrich_finding_ip(finding, posture)
         res_name = finding.resource.strip()
         act = finding.recommended_action
         if act == "STOP_VM" and res_name not in valid_vms:
@@ -250,13 +333,14 @@ async def run_llm_registry_and_log_audit(
                     force_live=False,
                 )
                 b_status = f"{b_res['mode']}: {b_res['message']}"
+                ip_prefix = f"[IP: {finding.caller_ip}] " if finding.caller_ip else ""
                 record_alert(
                     rule_id="llm_gemma4_auditor",
                     rule_name=f"Auditor IA ({effective_model}) — {finding.category}",
                     category="LLM_AUDIT",
                     severity=finding.severity,
                     target_resource=finding.resource,
-                    message=f"[Score {parsed.risk_score}/100] {finding.indicator}",
+                    message=f"[Score {parsed.risk_score}/100] {ip_prefix}{finding.indicator}",
                     details=finding.model_dump(),
                     breaker_action=finding.recommended_action,
                     breaker_status=b_status,
@@ -268,8 +352,8 @@ async def run_llm_registry_and_log_audit(
                         "severity": finding.severity,
                         "project_id": settings["project_id"],
                         "title": f"Auditor Gemma 4 ({finding.category})",
-                        "target": finding.resource,
-                        "message": finding.indicator,
+                        "target": f"{finding.resource} (IP: {finding.caller_ip})" if finding.caller_ip else finding.resource,
+                        "message": f"{ip_prefix}{finding.indicator}",
                         "breaker_status": b_status,
                         "trigger_source": f"LLM_GEMMA4(score={parsed.risk_score})",
                     },

@@ -964,6 +964,53 @@ async function inspectLlmFindingEvidence(auditId, findingIdx) {
   }
 }
 
+async function inspectIpAuditLogs(ipAddr) {
+  const cleanIp = String(ipAddr || "")
+    .replace(/\(.*?\)/g, "")
+    .split(",")[0]
+    .trim();
+  if (!cleanIp || cleanIp === "internal" || cleanIp === "gce-internal-metadata") return;
+
+  const entries = STATE?.latest_snapshot?.payload?.registry?.audit_entries || [];
+  const matchedLocal = entries
+    .filter((e) => String(e.caller_ip || "").trim() === cleanIp)
+    .map((e) => e.raw_entry || e);
+
+  const modal = document.getElementById("evidenceModal");
+  document.getElementById("evTitle").textContent = `Carregando logs do IP ${cleanIp}...`;
+  document.getElementById("evSubtitle").textContent = "Consultando registros locais e Cloud Audit Logs na GCP para este IP de origem...";
+  document.getElementById("evBody").innerHTML = `<div style="color:var(--text-2); padding:12px 0;">Buscando linhas numeradas do log...</div>`;
+  modal.classList.add("open");
+
+  try {
+    const data = await apiFetch("/api/forensics/inspect", {
+      method: "POST",
+      body: JSON.stringify({
+        title: `Rastreamento Forense de IP — ${cleanIp}`,
+        subtitle: `${matchedLocal.length} entrada(s) na janela local • Consulta direta em cloudaudit.googleapis.com`,
+        target: cleanIp,
+        category: "AUDIT_LOGS",
+        source_kind: "CALLER_IP_AUDIT_CORRELATION",
+        source_title: `Entradas da Auditoria Local Associadas ao IP ${cleanIp}`,
+        raw_record: matchedLocal.length
+          ? matchedLocal.slice(0, 8)
+          : { callerIp: cleanIp, note: "Consultando histórico estendido diretamente no Cloud Logging abaixo." },
+        highlight_terms: [cleanIp, "callerIp", "principalEmail", "methodName"],
+        fetch_gcp_logs: true,
+      }),
+    });
+    _renderEvidenceModalData({
+      titleText: data.title,
+      subText: data.subtitle,
+      targetLabel: cleanIp,
+      provenance: data.provenance,
+      audit_logs: data.audit_logs,
+    });
+  } catch (err) {
+    document.getElementById("evBody").innerHTML = `<div class="prov-box" style="border-color:var(--emerg-border); color:#FCA5A5;">Falha ao consultar IP: ${esc(err.message)}</div>`;
+  }
+}
+
 async function inspectAuditLogEntry(idx) {
   const entries = STATE?.latest_snapshot?.payload?.registry?.audit_entries || [];
   const e = entries[idx];
@@ -1514,16 +1561,123 @@ function _isActionTargetValid(action, resource) {
   return true;
 }
 
+function _resolveFindingIp(f) {
+  const explicit = String(f?.caller_ip || "").trim();
+  const textIps = `${explicit} ${f?.resource || ""} ${f?.indicator || ""}`.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g) || [];
+  const matched = [];
+  for (const ip of textIps) {
+    if (!matched.includes(ip)) matched.push(ip);
+  }
+
+  const resLow = String(f?.resource || "").trim().toLowerCase();
+  const indTokens = (String(f?.indicator || "").match(/[A-Za-z0-9_.:@/-]{4,}/g) || [])
+    .map((t) => t.toLowerCase())
+    .filter((t) => !["para", "como", "sobre", "pelo", "pela"].includes(t));
+
+  const entries = STATE?.latest_snapshot?.payload?.registry?.audit_entries || [];
+  let internalFallback = "";
+  for (const e of entries) {
+    const cip = String(e.caller_ip || "").trim();
+    if (!cip) continue;
+    const blob = `${e.principal || ""} ${e.resource || ""} ${e.service || ""} ${e.method || ""}`.toLowerCase();
+    const isHit = (resLow && blob.includes(resLow)) || indTokens.some((tok) => blob.includes(tok));
+    if (isHit) {
+      if (cip !== "internal" && cip !== "gce-internal-metadata") {
+        if (!matched.includes(cip)) matched.push(cip);
+      } else if (!internalFallback) {
+        internalFallback = cip;
+      }
+    }
+  }
+
+  const vms = STATE?.latest_snapshot?.payload?.compute?.vms || [];
+  for (const vm of vms) {
+    const vname = String(vm.name || "").toLowerCase();
+    if (vname && (resLow === vname || resLow.endsWith(`/${vname}`))) {
+      if (vm.external_ip && !matched.some((x) => x.startsWith(vm.external_ip))) {
+        matched.push(`${vm.external_ip} (VM ext)`);
+      }
+      if (vm.internal_ip && !matched.some((x) => x.startsWith(vm.internal_ip))) {
+        matched.push(`${vm.internal_ip} (VM int)`);
+      }
+    }
+  }
+
+  if (matched.length > 0) return matched.slice(0, 4).join(", ");
+  if (explicit) return explicit;
+  return internalFallback;
+}
+
+function _resolveAuditObservedIps(audit) {
+  const fromStats = audit?.context_stats?.observed_ips;
+  if (Array.isArray(fromStats) && fromStats.length > 0) {
+    return fromStats;
+  }
+  const entries = STATE?.latest_snapshot?.payload?.registry?.audit_entries || [];
+  const map = new Map();
+  for (const e of entries) {
+    const ip = String(e.caller_ip || "").trim();
+    if (!ip || ip === "internal" || ip === "gce-internal-metadata") continue;
+    if (!map.has(ip)) {
+      map.set(ip, { ip, principals: new Set(), methods: new Set(), count: 0 });
+    }
+    const rec = map.get(ip);
+    if (e.principal) rec.principals.add(e.principal);
+    if (e.method) rec.methods.add(String(e.method).split(".").slice(-1)[0]);
+    rec.count += 1;
+  }
+  return Array.from(map.values())
+    .map((r) => ({
+      ip: r.ip,
+      principals: Array.from(r.principals).slice(0, 3),
+      methods: Array.from(r.methods).slice(0, 3),
+      count: r.count,
+    }))
+    .sort((a, b) => b.count - a.count || a.ip.localeCompare(b.ip))
+    .slice(0, 12);
+}
+
 function renderLlmAuditBox(audits) {
   const latest = audits[0];
   const badgeCls =
     latest.status === "CRITICAL" ? "badge-fault" : latest.status === "NORMAL" ? "badge-ok" : "badge-warn";
+  const observedIps = _resolveAuditObservedIps(latest);
+  const observedIpsHtml = observedIps.length
+    ? `
+      <div style="margin-top:10px; padding:9px 12px; background:var(--bg-subtle); border:1px solid var(--border); border-radius:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span style="font-family:var(--font-mono); font-size:11.5px; font-weight:700; color:var(--text-2);">IPs observados nos logs:</span>
+        ${observedIps
+          .map((item) => {
+            const who = (item.principals || []).join(", ");
+            const label = who ? `${item.ip} (${who} • ${item.count}x)` : `${item.ip} (${item.count}x)`;
+            return `<button type="button" class="btn btn-sm" style="font-family:var(--font-mono); font-size:11.5px; padding:3px 9px;"
+              onclick="inspectIpAuditLogs('${escJs(item.ip)}')"
+              title="Clique para inspecionar as linhas exatas do Cloud Audit Logs para o IP ${esc(item.ip)}">IP ${esc(label)} ↗</button>`;
+          })
+          .join("")}
+      </div>`
+    : "";
+
   const findingsHtml = (latest.findings || []).length
     ? latest.findings
         .map((f, fIdx) => {
           const canExecute =
             _isActionTargetValid(f.recommended_action, f.resource) &&
             (f.severity === "CRITICAL" || f.severity === "HIGH");
+          const resolvedIp = _resolveFindingIp(f);
+          const firstCleanIp = resolvedIp
+            ? resolvedIp.replace(/\(.*?\)/g, "").split(",")[0].trim()
+            : "";
+          const isExternalIp =
+            Boolean(firstCleanIp) && firstCleanIp !== "internal" && firstCleanIp !== "gce-internal-metadata";
+          const ipBadgeHtml = resolvedIp
+            ? isExternalIp
+              ? `<span class="code-dim" style="border-color:var(--border-strong); color:var(--text-1); font-weight:600; cursor:pointer;"
+                  onclick="event.stopPropagation(); inspectIpAuditLogs('${escJs(firstCleanIp)}')"
+                  title="Clique para ver os logs brutos deste IP">IP: ${esc(resolvedIp)} ↗</span>`
+              : `<span class="code-dim" title="Chamada interna da GCP">IP: ${esc(resolvedIp)}</span>`
+            : "";
+
           return `
         <div class="row-card clickable-alert ${f.severity === "CRITICAL" ? "is-critical" : ""}" style="margin-top:12px;"
           onclick="inspectLlmFindingEvidence(${latest.id}, ${fIdx})"
@@ -1533,6 +1687,7 @@ function renderLlmAuditBox(audits) {
               <span class="badge ${f.severity === "CRITICAL" ? "badge-fault" : f.severity === "HIGH" ? "badge-warn" : "badge-muted"}">${esc(f.severity)}</span>
               <strong>${esc(f.category)}</strong>
               <span class="code-dim">${esc(f.resource)}</span>
+              ${ipBadgeHtml}
               <span class="inspect-hint">Ver Linha do Log ↗</span>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;" onclick="event.stopPropagation()">
@@ -1561,6 +1716,7 @@ function renderLlmAuditBox(audits) {
         <span style="font-size:12px; color:var(--text-2); font-family:var(--font-mono);">${fmtDate(latest.audited_at)}</span>
       </div>
       <p style="color:var(--text-1); font-size:14.5px; line-height:1.6;">${esc(latest.summary)}</p>
+      ${observedIpsHtml}
       ${findingsHtml}
     </div>`;
 }
@@ -1688,9 +1844,11 @@ function askAboutLlmFinding(auditId, findingIdx) {
   const audit = audits.find((a) => a.id === auditId) || audits[0];
   const f = audit?.findings?.[findingIdx];
   if (!f) return;
+  const resolvedIp = _resolveFindingIp(f);
+  const ipCtx = resolvedIp ? `, IP observado: ${resolvedIp}` : "";
   const prompt =
     `Explique em detalhes o achado [${f.severity} / ${f.category}] sobre '${f.resource}' ` +
-    `(indicador: ${f.indicator}) e me diga exatamente o que aparece nos Cloud Audit Logs sobre isso e se é legítimo.`;
+    `(indicador: ${f.indicator}${ipCtx}) e me diga exatamente o que aparece nos Cloud Audit Logs (incluindo o IP de origem) sobre isso e se é legítimo.`;
   askGemmaQuick(prompt);
 }
 

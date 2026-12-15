@@ -12,6 +12,14 @@ import httpx
 from .gcp_client import build_gcp_headers, get_gcloud_access_token, post_json
 
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+_IPV6_FULL_RE = re.compile(r"^[0-9a-fA-F:]{3,45}$")
+
+
+def _is_ip_literal(val: str) -> bool:
+    s = val.strip()
+    if _IPV4_RE.fullmatch(s):
+        return True
+    return ":" in s and bool(_IPV6_FULL_RE.fullmatch(s))
 
 
 def format_numbered_lines(obj: Any, highlight_terms: list[str]) -> dict[str, Any]:
@@ -54,7 +62,7 @@ async def fetch_resource_audit_logs(
     extra = [t.strip() for t in (extra_terms or []) if t and t.strip()]
     ip_matches = _IPV4_RE.findall(" ".join([clean_target, *extra]))
 
-    if _IPV4_RE.fullmatch(clean_target):
+    if _is_ip_literal(clean_target):
         res_clause = f'protoPayload.requestMetadata.callerIp="{clean_target}"'
     elif clean_target.endswith(".googleapis.com") or cat == "APIS":
         res_clause = (

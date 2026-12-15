@@ -89,18 +89,23 @@ async def api_llm_finding_evidence(audit_id: int, finding_idx: int) -> dict[str,
 
     finding = findings[finding_idx]
     target = str(finding.get("resource") or "").strip()
+    caller_ip = str(finding.get("caller_ip") or "").strip()
     indicator = str(finding.get("indicator") or "").strip()
     category = str(finding.get("category") or "AUDIT_LOGS").upper()
     settings = get_settings()
     proj = settings["project_id"]
 
-    # Extrai termos relevantes do indicador (IPs, nomes de métodos, recursos) para destacar a linha exata
+    # Extrai termos relevantes do indicador e do caller_ip (IPs, métodos, recursos) para destacar a linha exata
+    ip_tokens = re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", f"{caller_ip} {indicator}")
     tokens = [
         t
         for t in re.findall(r"[A-Za-z0-9_.:@/-]{3,}", indicator)
         if t.lower() not in ("ip", "por", "sem", "com", "para", "uma", "dos", "das", "nos", "nas")
     ][:6]
-    highlight_terms = [target, *tokens]
+    for ip_tok in ip_tokens:
+        if ip_tok not in tokens:
+            tokens.insert(0, ip_tok)
+    highlight_terms = [target, *([caller_ip] if caller_ip else []), *tokens]
 
     snap = get_latest_snapshot()
     matched_snapshot_records: list[Any] = []
@@ -144,9 +149,10 @@ async def api_llm_finding_evidence(audit_id: int, finding_idx: int) -> dict[str,
             "error": str(exc),
         }
 
+    ip_sub = f" • IP: {caller_ip}" if caller_ip else ""
     return {
         "title": f"Achado Gemma 4 [{finding.get('severity')}] — {target}",
-        "subtitle": f"Auditoria #{audit['id']} ({audit['model']}) em {audit['audited_at']} • Indicador: {indicator}",
+        "subtitle": f"Auditoria #{audit['id']} ({audit['model']}) em {audit['audited_at']}{ip_sub} • Indicador: {indicator}",
         "provenance": {
             "source_kind": "LLM_GEMMA4_SNAPSHOT_INSPECTION",
             "source_title": f"Contexto Lido pelo Gemma 4 ({audit['model']}) na Coleta Local",

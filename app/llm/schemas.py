@@ -17,6 +17,10 @@ class AuditFinding(BaseModel):
     resource: str = Field(
         description="Nome exato do recurso GCP afetado (ex.: API, VM, bucket, imagem ou SA)."
     )
+    caller_ip: str = Field(
+        default="",
+        description="Endereço(s) IP de origem (callerIp nos Cloud Audit Logs ou IP da VM) associado(s) ao evento, sempre que disponível.",
+    )
     indicator: str = Field(
         description="Explicação objetiva em português do comportamento anômalo ou risco identificado."
     )
@@ -77,6 +81,7 @@ def build_audit_system_prompt(settings: dict[str, Any]) -> str:
         "- Os e-mails listados em 'authorized_project_iam_users' já são membros humanos legítimos cadastrados no IAM do projeto: leituras normais de Console/navegador como 'SearchProjects' feitas por eles NÃO são invasão.\n"
         "- Em 'protective_quota_caps', 'protected: true' ou 'effective_limit: 0' significa que a cota está protegida/zerada (NÃO é problema!). Só reporte risco em cotas se 'effective_limit' for -1 (ilimitado) em uma API crítica.\n"
         "- Em 'api_keys', chaves com 'is_unrestricted: false' e 'restricted_to' preenchido já estão devidamente restritas e seguras (NÃO reporte como anomalia!). Só alerte API Keys se 'is_unrestricted' for true.\n"
+        "- SEMPRE que houver endereço IP associado nos logs ('ip' / 'caller_ips_observed') ou em VMs, informe o IP exato no campo 'caller_ip' de cada achado e cite os IPs relevantes no 'summary' e no 'indicator'.\n"
         "- Se não houver anomalia real, classifique status='NORMAL', risk_score baixo (0 a 15) e deixe findings=[] ou recommended_action='NONE'. Nunca recomende STOP_VM se o resource não for o nome exato de uma VM.\n\n"
         "Responda ESTRITAMENTE em JSON válido seguindo o schema fornecido, sempre em português (pt-BR)."
     )
@@ -92,7 +97,7 @@ def build_chat_system_prompt(settings: dict[str, Any]) -> str:
         "3. O estado atual do Artifact Registry, consumo de APIs (15m/24h e erros 4xx), VMs, Snapshots, Roles IAM, Buckets e alertas abertos.\n\n"
         "Diretrizes:\n"
         "- Responda sempre em português (pt-BR), de forma direta, técnica, clara e fundamentada ESTRITAMENTE nos dados reais do contexto abaixo.\n"
-        "- Cite nomes exatos de principais (e-mails/SAs), métodos, IPs, horários e contagens presentes nos logs quando perguntado.\n"
+        "- Cite sempre que possível o endereço IP de origem ('ip' / 'caller_ip' ou IP da VM), além de nomes exatos de principais (e-mails/SAs), métodos, horários e contagens presentes nos logs.\n"
         "- Lembre-se: 'protective_quota_caps' mostra os tetos máximos configurados (Hard Caps) para proteção financeira, e NÃO consumo excedido.\n"
         "- Se uma informação não constar na janela atual de logs coletados, diga claramente o que aparece na janela atual sem inventar eventos."
     )
