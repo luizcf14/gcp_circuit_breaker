@@ -407,16 +407,14 @@ function renderTopEmergencyBanner(openAlerts, latestSnapshot, latestLlm, setting
             <div style="font-size:14px; color:var(--text-2);">${esc(a.message)}</div>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;" onclick="event.stopPropagation()">
-            ${
-              quick && a.id > 0
-                ? `<button class="btn btn-emergency btn-sm" onclick="promptCircuitSwitch('${escJs(quick.action)}', '${escJs(quick.target)}', '${escJs(quick.target)}')">${esc(quick.label)}</button>`
-                : ""
-            }
-            ${
-              a.id > 0
-                ? `<button class="btn btn-sm" onclick="ackAlert(${a.id})">Reconhecer</button>`
-                : `<span class="badge badge-warn">Prévia Visual</span>`
-            }
+            ${quick && a.id > 0
+          ? `<button class="btn btn-emergency btn-sm" onclick="promptCircuitSwitch('${escJs(quick.action)}', '${escJs(quick.target)}', '${escJs(quick.target)}')">${esc(quick.label)}</button>`
+          : ""
+        }
+            ${a.id > 0
+          ? `<button class="btn btn-sm" onclick="ackAlert(${a.id})">Reconhecer</button>`
+          : `<span class="badge badge-warn">Prévia Visual</span>`
+        }
           </div>
         </div>`;
     })
@@ -536,10 +534,10 @@ function renderCriticalApisBoard(payload, settings, emergencySet = new Set()) {
             </div>
           </div>
           ${renderSwitchHtml({
-            isOn,
-            onClickJs: `promptCircuitSwitch('${nextAction}', '${escJs(item.service)}', '${escJs(item.label)}')`,
-            title: isOn ? "Clique para desligar esta API" : "Clique para ligar esta API",
-          })}
+      isOn,
+      onClickJs: `promptCircuitSwitch('${nextAction}', '${escJs(item.service)}', '${escJs(item.label)}')`,
+      title: isOn ? "Clique para desligar esta API" : "Clique para ligar esta API",
+    })}
         </div>
         <div class="cb-meter-wrap">
           <div class="cb-metrics-row">
@@ -592,32 +590,30 @@ function renderVmsBreakerBoard(payload, settings, emergencySet = new Set()) {
             <div class="cb-id-tag">
               <span>CB-SNAP-00</span>
               <span>&bull;</span>
-              ${
-                unauthSnaps.length > 0
-                  ? `<span class="badge badge-warn">WARNING (${unauthSnaps.length})</span>`
-                  : `<span>${isSnapGeneratorOpen ? "Liberado (ON)" : "Bloqueado (OFF)"}</span>`
-              }
+              ${unauthSnaps.length > 0
+      ? `<span class="badge badge-warn">WARNING (${unauthSnaps.length})</span>`
+      : `<span>${isSnapGeneratorOpen ? "Liberado (ON)" : "Bloqueado (OFF)"}</span>`
+    }
             </div>
             <div class="cb-name">Gerador de Snapshots</div>
             <div class="cb-target">${isSnapGeneratorOpen ? "Criação manual aberta" : "Trava IAM v2 Deny Ativa"}</div>
           </div>
         </div>
         ${renderSwitchHtml({
-          isOn: isSnapGeneratorOpen,
-          onClickJs: `promptCircuitSwitch('${snapNextAction}', 'global-snapshots', 'Gerador Manual de Snapshots')`,
-          title: isSnapGeneratorOpen
-            ? "Clique para BLOQUEAR geração manual de snapshots (IAM v2 Deny Policy)"
-            : "Clique para AUTORIZAR/LIBERAR geração manual de snapshots",
-        })}
+      isOn: isSnapGeneratorOpen,
+      onClickJs: `promptCircuitSwitch('${snapNextAction}', 'global-snapshots', 'Gerador Manual de Snapshots')`,
+      title: isSnapGeneratorOpen
+        ? "Clique para BLOQUEAR geração manual de snapshots (IAM v2 Deny Policy)"
+        : "Clique para AUTORIZAR/LIBERAR geração manual de snapshots",
+    })}
       </div>
       <div class="cb-meter-wrap">
         <div class="cb-metrics-row">
           <span>Total: <strong>${snapshots.length}</strong> snapshots</span>
-          <span>${
-            unauthSnaps.length > 0
-              ? `<strong style="color:#F59E0B;">${unauthSnaps.length} não autorizado(s)</strong>`
-              : "0 não autorizados"
-          }</span>
+          <span>${unauthSnaps.length > 0
+      ? `<strong style="color:#F59E0B;">${unauthSnaps.length} não autorizado(s)</strong>`
+      : "0 não autorizados"
+    }</span>
         </div>
         <div class="cb-bar-track">
           <div class="cb-bar-fill" style="width:${unauthSnaps.length > 0 ? 100 : isSnapGeneratorOpen ? 35 : 0}%; ${unauthSnaps.length > 0 ? "background:#F59E0B;" : ""}"></div>
@@ -660,10 +656,10 @@ function renderVmsBreakerBoard(payload, settings, emergencySet = new Set()) {
               </div>
             </div>
             ${renderSwitchHtml({
-              isOn,
-              onClickJs: `promptCircuitSwitch('${nextAction}', '${escJs(target)}', 'VM ${escJs(v.name)}')`,
-              title: isOn ? "Clique para desligar esta VM" : "Clique para ligar esta VM",
-            })}
+        isOn,
+        onClickJs: `promptCircuitSwitch('${nextAction}', '${escJs(target)}', 'VM ${escJs(v.name)}')`,
+        title: isOn ? "Clique para desligar esta VM" : "Clique para ligar esta VM",
+      })}
           </div>
           <div class="cb-meter-wrap">
             <div class="cb-metrics-row">
@@ -706,10 +702,10 @@ function renderRulesBreakerBoard(rules) {
               </div>
             </div>
             ${renderSwitchHtml({
-              isOn,
-              onClickJs: `toggleRuleById('${escJs(r.id)}')`,
-              title: isOn ? "Desativar este relé automático" : "Armar este relé automático",
-            })}
+        isOn,
+        onClickJs: `toggleRuleById('${escJs(r.id)}')`,
+        title: isOn ? "Desativar este relé automático" : "Armar este relé automático",
+      })}
           </div>
           <div class="cb-note" style="border-top:1px solid var(--border); padding-top:10px; margin-top:0; display:flex; flex-direction:column; gap:8px;">
             <div>${esc(r.description)}</div>
@@ -739,26 +735,24 @@ function renderAlerts(alerts) {
   }
 
   const renderCard = (a, isAcked) => `
-    <div class="row-card clickable-alert ${
-      !isAcked
-        ? a.severity === "CRITICAL"
-          ? "is-critical"
-          : a.severity === "WARNING"
+    <div class="row-card clickable-alert ${!isAcked
+      ? a.severity === "CRITICAL"
+        ? "is-critical"
+        : a.severity === "WARNING"
           ? "is-warning"
           : ""
-        : "acked"
+      : "acked"
     }" onclick="inspectAlertEvidence(${a.id})" title="Clique para inspecionar a origem da coleta, o log e a linha exata">
       <div class="row-top">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0;">
-          <span class="badge ${
-            isAcked
-              ? "badge-muted"
-              : a.severity === "CRITICAL"
-              ? "badge-fault"
-              : a.severity === "WARNING"
-              ? "badge-warn"
-              : "badge-muted"
-          }">${esc(isAcked ? `${a.severity} • RECONHECIDO` : a.severity)}</span>
+          <span class="badge ${isAcked
+      ? "badge-muted"
+      : a.severity === "CRITICAL"
+        ? "badge-fault"
+        : a.severity === "WARNING"
+          ? "badge-warn"
+          : "badge-muted"
+    }">${esc(isAcked ? `${a.severity} • RECONHECIDO` : a.severity)}</span>
           <strong style="font-size:14px;">${esc(a.rule_name)}</strong>
           <span class="code-dim">${esc(a.target_resource)}</span>
         </div>
@@ -834,21 +828,21 @@ async function inspectAlertEvidence(alertId) {
     subEl.textContent = "Demonstração local de rastreabilidade forense (fonte primária + log numerado por linha)";
     const sampleLines = isApi
       ? [
-          { line: 1, text: "{", highlight: false },
-          { line: 2, text: '  "service": "aiplatform.googleapis.com",', highlight: true },
-          { line: 3, text: '  "enabled": true,', highlight: false },
-          { line: 4, text: '  "requests_15m": 14820,', highlight: true },
-          { line: 5, text: '  "threshold_max_15m": 1500', highlight: true },
-          { line: 6, text: "}", highlight: false },
-        ]
+        { line: 1, text: "{", highlight: false },
+        { line: 2, text: '  "service": "aiplatform.googleapis.com",', highlight: true },
+        { line: 3, text: '  "enabled": true,', highlight: false },
+        { line: 4, text: '  "requests_15m": 14820,', highlight: true },
+        { line: 5, text: '  "threshold_max_15m": 1500', highlight: true },
+        { line: 6, text: "}", highlight: false },
+      ]
       : [
-          { line: 1, text: "{", highlight: false },
-          { line: 2, text: '  "name": "miner-rogue-gpu-01",', highlight: true },
-          { line: 3, text: '  "zone": "us-central1-a",', highlight: false },
-          { line: 4, text: '  "status": "RUNNING",', highlight: true },
-          { line: 5, text: '  "gpus": 1', highlight: true },
-          { line: 6, text: "}", highlight: false },
-        ];
+        { line: 1, text: "{", highlight: false },
+        { line: 2, text: '  "name": "miner-rogue-gpu-01",', highlight: true },
+        { line: 3, text: '  "zone": "us-central1-a",', highlight: false },
+        { line: 4, text: '  "status": "RUNNING",', highlight: true },
+        { line: 5, text: '  "gpus": 1', highlight: true },
+        { line: 6, text: "}", highlight: false },
+      ];
     bodyEl.innerHTML = `
       <div>
         <div class="prov-meta-grid">
@@ -899,11 +893,11 @@ function _renderEvidenceModalData({ titleText, subText, targetLabel, provenance,
   const logsHtml =
     audit_logs && audit_logs.entries && audit_logs.entries.length > 0
       ? audit_logs.entries
-          .map((entry) => {
-            const hitLines = (entry.numbered_log?.matched_lines || [])
-              .map((n) => `L${String(n).padStart(2, "0")}`)
-              .join(", ");
-            return `
+        .map((entry) => {
+          const hitLines = (entry.numbered_log?.matched_lines || [])
+            .map((n) => `L${String(n).padStart(2, "0")}`)
+            .join(", ");
+          return `
               <div class="audit-entry-card">
                 <div class="audit-entry-head">
                   <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
@@ -921,8 +915,8 @@ function _renderEvidenceModalData({ titleText, subText, targetLabel, provenance,
                 </div>
                 ${renderNumberedCodeBlock(entry.numbered_log)}
               </div>`;
-          })
-          .join("")
+        })
+        .join("")
       : `<div class="prov-box" style="color:var(--text-2);">
           Nenhum registro adicional retornado nos Cloud Audit Logs para <code>${esc(targetLabel)}</code> nos últimos 30 dias (consulte o payload primário numerado no Bloco 1 acima).
           ${audit_logs?.filter_used ? `<div style="margin-top:8px; font-family:var(--font-mono); font-size:11.5px; color:var(--text-3);">Filtro executado: ${esc(audit_logs.filter_used)}</div>` : ""}
@@ -963,14 +957,13 @@ function _renderEvidenceModalData({ titleText, subText, targetLabel, provenance,
           ${esc(audit_logs?.query_endpoint || "")}
         </span>
       </div>
-      ${
-        audit_logs?.filter_used
-          ? `<div class="prov-box" style="margin-bottom:12px;">
+      ${audit_logs?.filter_used
+      ? `<div class="prov-box" style="margin-bottom:12px;">
               <div class="prov-label">Filtro Cloud Logging Executado</div>
               <div class="prov-val">${esc(audit_logs.filter_used)}</div>
             </div>`
-          : ""
-      }
+      : ""
+    }
       ${logsHtml}
     </div>`;
 }
@@ -1148,10 +1141,9 @@ function renderBreakerEvents(events) {
         <div style="margin-top:7px; color:var(--text-2); font-size:13.5px; line-height:1.45;">
           ${esc(e.result_message)}
         </div>
-        ${
-          e.trigger_source
-            ? `<div style="margin-top:4px; font-size:11.5px; color:var(--text-3); font-family:var(--font-mono);">Gatilho: ${esc(e.trigger_source)}</div>`
-            : ""
+        ${e.trigger_source
+          ? `<div style="margin-top:4px; font-size:11.5px; color:var(--text-3); font-family:var(--font-mono);">Gatilho: ${esc(e.trigger_source)}</div>`
+          : ""
         }
       </div>`;
     })
@@ -1180,23 +1172,22 @@ function renderApisTable(emergencySet = new Set()) {
           </div>
         </td>
         <td>
-          ${
-            isEmerg
-              ? `<span class="badge badge-fault">EMERGÊNCIA</span>`
-              : isOn
-              ? `<span class="badge badge-ok">Ligado (ON)</span>`
-              : `<span class="badge badge-muted">Desligado (OFF)</span>`
-          }
+          ${isEmerg
+          ? `<span class="badge badge-fault">EMERGÊNCIA</span>`
+          : isOn
+            ? `<span class="badge badge-ok">Ligado (ON)</span>`
+            : `<span class="badge badge-muted">Desligado (OFF)</span>`
+        }
         </td>
         <td><strong>${fmtNum(a.requests_15m)}</strong></td>
         <td style="color:${a.errors_4xx_15m > 50 ? "#EF4444" : "inherit"}">${fmtNum(a.errors_4xx_15m)}</td>
         <td style="color:var(--text-2);">${fmtNum(a.requests_24h)}</td>
         <td>
           ${renderSwitchHtml({
-            isOn,
-            onClickJs: `promptCircuitSwitch('${nextAction}', '${escJs(a.service)}', '${escJs(a.service)}')`,
-            title: isOn ? "Desligar API" : "Ligar API",
-          })}
+          isOn,
+          onClickJs: `promptCircuitSwitch('${nextAction}', '${escJs(a.service)}', '${escJs(a.service)}')`,
+          title: isOn ? "Desligar API" : "Ligar API",
+        })}
         </td>
       </tr>`;
     })
@@ -1209,14 +1200,14 @@ function renderComputeAndBuckets(payload, settings, emergencySet = new Set()) {
   const vmsList = payload.compute?.vms || [];
   vmsBody.innerHTML = vmsList.length
     ? vmsList
-        .map((v) => {
-          const isOn = v.status === "RUNNING";
-          const inBase = known.has(v.name);
-          const osOk = v.oslogin === "TRUE" || v.oslogin === "INHERITED_TRUE";
-          const target = `${v.zone}/${v.name}`;
-          const isEmerg = emergencySet.has(v.name) || emergencySet.has(target) || (isOn && (!inBase || v.gpus > 0));
-          const nextAction = isOn ? "STOP_VM" : "START_VM";
-          return `
+      .map((v) => {
+        const isOn = v.status === "RUNNING";
+        const inBase = known.has(v.name);
+        const osOk = v.oslogin === "TRUE" || v.oslogin === "INHERITED_TRUE";
+        const target = `${v.zone}/${v.name}`;
+        const isEmerg = emergencySet.has(v.name) || emergencySet.has(target) || (isOn && (!inBase || v.gpus > 0));
+        const nextAction = isOn ? "STOP_VM" : "START_VM";
+        return `
       <tr class="${isEmerg ? "row-emergency" : ""}">
         <td>
           <div class="cell-with-icon">
@@ -1232,14 +1223,14 @@ function renderComputeAndBuckets(payload, settings, emergencySet = new Set()) {
         <td><span class="badge ${inBase ? "badge-ok" : "badge-fault"}">${inBase ? "Baseline" : "Não reconhecida"}</span></td>
         <td>
           ${renderSwitchHtml({
-            isOn,
-            onClickJs: `promptCircuitSwitch('${nextAction}', '${escJs(target)}', 'VM ${escJs(v.name)}')`,
-            title: isOn ? "Desligar VM" : "Iniciar VM",
-          })}
+          isOn,
+          onClickJs: `promptCircuitSwitch('${nextAction}', '${escJs(target)}', 'VM ${escJs(v.name)}')`,
+          title: isOn ? "Desligar VM" : "Iniciar VM",
+        })}
         </td>
       </tr>`;
-        })
-        .join("")
+      })
+      .join("")
     : `<tr><td colspan="8" style="color:var(--text-2);">Nenhuma instância Compute Engine encontrada nesta coleta. Clique em "Atualizar Telemetria" caso a sessão OAuth tenha acabado de renovar.</td></tr>`;
 
   // Renderiza painel de Snapshots e Trava IAM v2 Deny Policy
@@ -1257,10 +1248,10 @@ function renderComputeAndBuckets(payload, settings, emergencySet = new Set()) {
           ${snapLock.locked ? "Geração Manual BLOQUEADA (IAM Deny)" : "Geração Manual LIBERADA"}
         </span>
         ${renderSwitchHtml({
-          isOn: isSnapOpen,
-          onClickJs: `promptCircuitSwitch('${isSnapOpen ? "LOCK_SNAPSHOT_GENERATION" : "UNLOCK_SNAPSHOT_GENERATION"}', 'global-snapshots', 'Gerador Manual de Snapshots')`,
-          title: isSnapOpen ? "Bloquear criação manual de snapshots" : "Liberar criação manual de snapshots",
-        })}
+      isOn: isSnapOpen,
+      onClickJs: `promptCircuitSwitch('${isSnapOpen ? "LOCK_SNAPSHOT_GENERATION" : "UNLOCK_SNAPSHOT_GENERATION"}', 'global-snapshots', 'Gerador Manual de Snapshots')`,
+      title: isSnapOpen ? "Bloquear criação manual de snapshots" : "Liberar criação manual de snapshots",
+    })}
       </div>`;
   }
 
@@ -1268,17 +1259,17 @@ function renderComputeAndBuckets(payload, settings, emergencySet = new Set()) {
   if (snapBody) {
     snapBody.innerHTML = snapshots.length
       ? snapshots
-          .map((sn) => {
-            const isAuto = sn.auto_created && (!allowedScheds.size || allowedScheds.has(sn.schedule_policy));
-            const isKnown = allowedSnaps.has(sn.name);
-            const isAuth = isAuto || isKnown;
-            const clsBadge = isAuto
-              ? `<span class="badge badge-ok">Agendado (${esc(sn.schedule_policy || "auto")})</span>`
-              : isKnown
+        .map((sn) => {
+          const isAuto = sn.auto_created && (!allowedScheds.size || allowedScheds.has(sn.schedule_policy));
+          const isKnown = allowedSnaps.has(sn.name);
+          const isAuth = isAuto || isKnown;
+          const clsBadge = isAuto
+            ? `<span class="badge badge-ok">Agendado (${esc(sn.schedule_policy || "auto")})</span>`
+            : isKnown
               ? `<span class="badge badge-muted">Baseline Autorizado</span>`
               : `<span class="badge badge-warn">WARNING: Não Autorizado</span>`;
 
-            return `
+          return `
             <tr class="${!isAuth ? "row-warning" : ""}">
               <td>
                 <div class="cell-with-icon">
@@ -1292,17 +1283,16 @@ function renderComputeAndBuckets(payload, settings, emergencySet = new Set()) {
               <td style="color:var(--text-2); font-size:13px;">${fmtDate(sn.creation_timestamp)}</td>
               <td>
                 <div style="display:flex; gap:6px;">
-                  ${
-                    !isAuth
-                      ? `<button class="btn btn-sm btn-emergency" onclick="promptCircuitSwitch('BLOCK_UNAUTHORIZED_SNAPSHOT', '${escJs(sn.name)}', 'Snapshot ${escJs(sn.name)}')">Excluir &amp; Bloquear</button>
+                  ${!isAuth
+              ? `<button class="btn btn-sm btn-emergency" onclick="promptCircuitSwitch('BLOCK_UNAUTHORIZED_SNAPSHOT', '${escJs(sn.name)}', 'Snapshot ${escJs(sn.name)}')">Excluir &amp; Bloquear</button>
                          <button class="btn btn-sm" onclick="authorizeSnapshotByName('${escJs(sn.name)}')">Autorizar</button>`
-                      : `<span style="color:var(--text-3); font-size:12.5px;">Autorizado</span>`
-                  }
+              : `<span style="color:var(--text-3); font-size:12.5px;">Autorizado</span>`
+            }
                 </div>
               </td>
             </tr>`;
-          })
-          .join("")
+        })
+        .join("")
       : `<tr><td colspan="6" style="color:var(--text-2);">Nenhum snapshot encontrado no projeto.</td></tr>`;
   }
 
@@ -1311,23 +1301,23 @@ function renderComputeAndBuckets(payload, settings, emergencySet = new Set()) {
   const bucketsList = payload.buckets?.buckets || [];
   bBody.innerHTML = bucketsList.length
     ? bucketsList
-        .map((b) => {
-          const isLocked = !b.is_public && b.public_access_prevention === "enforced";
-          const isEmerg =
-            b.public_write ||
-            (b.is_public && !allowedPub.has(b.name)) ||
-            emergencySet.has(b.name) ||
-            emergencySet.has(`gs://${b.name}`);
+      .map((b) => {
+        const isLocked = !b.is_public && b.public_access_prevention === "enforced";
+        const isEmerg =
+          b.public_write ||
+          (b.is_public && !allowedPub.has(b.name)) ||
+          emergencySet.has(b.name) ||
+          emergencySet.has(`gs://${b.name}`);
 
-          let pubBadge = `<span class="badge badge-ok">Privado</span>`;
-          if (b.public_write) {
-            pubBadge = `<span class="badge badge-fault">ESCRITA PÚBLICA (${esc(b.public_roles.join(", "))})</span>`;
-          } else if (b.is_public) {
-            pubBadge = allowedPub.has(b.name)
-              ? `<span class="badge badge-muted">Leitura Pública Autorizada</span>`
-              : `<span class="badge badge-fault">Exposição Não Autorizada</span>`;
-          }
-          return `
+        let pubBadge = `<span class="badge badge-ok">Privado</span>`;
+        if (b.public_write) {
+          pubBadge = `<span class="badge badge-fault">ESCRITA PÚBLICA (${esc(b.public_roles.join(", "))})</span>`;
+        } else if (b.is_public) {
+          pubBadge = allowedPub.has(b.name)
+            ? `<span class="badge badge-muted">Leitura Pública Autorizada</span>`
+            : `<span class="badge badge-fault">Exposição Não Autorizada</span>`;
+        }
+        return `
       <tr class="${isEmerg ? "row-emergency" : ""}">
         <td>
           <div class="cell-with-icon">
@@ -1340,17 +1330,16 @@ function renderComputeAndBuckets(payload, settings, emergencySet = new Set()) {
         <td style="color:var(--text-2);">${b.uniform_bucket_level_access ? "Uniform" : "ACL Legada"}</td>
         <td>${pubBadge}</td>
         <td>
-          ${
-            isEmerg
-              ? `<button class="btn btn-sm btn-emergency" onclick="promptCircuitSwitch('CLOSE_BUCKET_PUBLIC', '${escJs(b.name)}', 'Bucket gs://${escJs(b.name)}')">Trancar Emergência</button>`
-              : !isLocked
+          ${isEmerg
+            ? `<button class="btn btn-sm btn-emergency" onclick="promptCircuitSwitch('CLOSE_BUCKET_PUBLIC', '${escJs(b.name)}', 'Bucket gs://${escJs(b.name)}')">Trancar Emergência</button>`
+            : !isLocked
               ? `<button class="btn btn-sm" onclick="promptCircuitSwitch('CLOSE_BUCKET_PUBLIC', '${escJs(b.name)}', 'Bucket gs://${escJs(b.name)}')">Forçar PAP</button>`
               : `<span class="badge badge-ok">Blindado (PAP)</span>`
           }
         </td>
       </tr>`;
-        })
-        .join("")
+      })
+      .join("")
     : `<tr><td colspan="6" style="color:var(--text-2);">Nenhum bucket Cloud Storage encontrado nesta coleta.</td></tr>`;
 }
 
@@ -1425,10 +1414,10 @@ function renderQuotasAndIam(payload, settings = {}) {
                 <button class="btn btn-sm" onclick="authorizeSaRolesBaseline('${escJs(s.email)}')">Autorizar na Baseline</button>
               </div>`
             : unauthAdmin.length > 0
-            ? `<div style="margin-top:6px;">
+              ? `<div style="margin-top:6px;">
                 <button class="btn btn-sm btn-emergency" onclick="promptCircuitSwitch('STRIP_SA_ESCALATED_ROLES', '${escJs(s.email)}', 'Roles ADMIN de ${escJs(s.email)}')">Revogar Roles ADMIN</button>
               </div>`
-            : "";
+              : "";
 
         rolesHtml = `<div style="display:flex; gap:5px; flex-wrap:wrap;">${pills}</div>${authBtn}`;
       }
@@ -1442,13 +1431,13 @@ function renderQuotasAndIam(payload, settings = {}) {
 
       const switchHtml = isProjSa
         ? renderSwitchHtml({
-            isOn,
-            onClickJs: `promptCircuitSwitch('${nextAction}', '${escJs(s.email)}', 'Chave / SA ${escJs(s.email)}')`,
-            title: isOn ? "Desativar chave(s) e Service Account" : "Reativar Service Account",
-          })
+          isOn,
+          onClickJs: `promptCircuitSwitch('${nextAction}', '${escJs(s.email)}', 'Chave / SA ${escJs(s.email)}')`,
+          title: isOn ? "Desativar chave(s) e Service Account" : "Reativar Service Account",
+        })
         : unauthRoles.length > 0
-        ? `<button class="btn btn-sm btn-emergency" onclick="promptCircuitSwitch('STRIP_SA_ESCALATED_ROLES', '${escJs(s.email)}', 'Roles de ${escJs(s.email)}')">Revogar Roles</button>`
-        : `<span class="badge badge-ok">SA Gerenciada (OK)</span>`;
+          ? `<button class="btn btn-sm btn-emergency" onclick="promptCircuitSwitch('STRIP_SA_ESCALATED_ROLES', '${escJs(s.email)}', 'Roles de ${escJs(s.email)}')">Revogar Roles</button>`
+          : `<span class="badge badge-ok">SA Gerenciada (OK)</span>`;
 
       const rowCls = unauthAdmin.length > 0 && isOn ? "row-emergency" : unauthOther.length > 0 ? "row-warning" : "";
 
@@ -1477,32 +1466,30 @@ function renderQuotasAndIam(payload, settings = {}) {
       <div class="row-top" style="margin-bottom:8px;">
         <strong style="font-size:13.5px;">Vigilância Global de Roles (${totalMonitored} Chaves / SAs)</strong>
         <span class="badge ${adminEscalatedCount > 0 ? "badge-fault" : otherEscalatedCount > 0 ? "badge-warn" : "badge-ok"}">
-          ${
-            adminEscalatedCount > 0
-              ? `${adminEscalatedCount} Escalada(s) ADMIN`
-              : otherEscalatedCount > 0
-              ? `${otherEscalatedCount} Role(s) Crítica(s) Nova(s)`
-              : "Nenhuma Escalada Detectada"
-          }
+          ${adminEscalatedCount > 0
+      ? `${adminEscalatedCount} Escalada(s) ADMIN`
+      : otherEscalatedCount > 0
+        ? `${otherEscalatedCount} Role(s) Crítica(s) Nova(s)`
+        : "Nenhuma Escalada Detectada"
+    }
         </span>
       </div>
       <div style="font-size:12.5px; color:var(--text-2); margin-bottom:10px;">
         Regra ativa para <strong>todas as chaves/SAs</strong>: escalada repentina para roles <strong>ADMIN / Owner / Editor</strong> desativa a chave automaticamente; outras roles críticas disparam alerta imediato.
       </div>
       <div style="display:flex; flex-direction:column; gap:6px;">
-        ${
-          sasWithRoles.length
-            ? sasWithRoles
-                .map(
-                  (item) => `
+        ${sasWithRoles.length
+      ? sasWithRoles
+        .map(
+          (item) => `
                 <div style="font-size:12px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                   <code>${esc(item.email)}</code> &rarr;
                   ${item.roles.map((r) => `<span class="code-dim">${esc(r)}</span>`).join(" ")}
                 </div>`
-                )
-                .join("")
-            : `<span style="color:var(--text-3); font-size:12.5px;">Nenhuma SA possui roles de projeto fora da baseline.</span>`
-        }
+        )
+        .join("")
+      : `<span style="color:var(--text-3); font-size:12.5px;">Nenhuma SA possui roles de projeto fora da baseline.</span>`
+    }
       </div>
     </div>`;
 
@@ -1512,11 +1499,10 @@ function renderQuotasAndIam(payload, settings = {}) {
       <tr>
         <td><strong>${esc(k.display_name)}</strong></td>
         <td>
-          ${
-            k.is_unrestricted
-              ? `<span class="badge badge-fault">Irrestrita</span>`
-              : k.restricted_services.map((s) => `<span class="code-dim" style="margin:2px;">${esc(s)}</span>`).join(" ")
-          }
+          ${k.is_unrestricted
+          ? `<span class="badge badge-fault">Irrestrita</span>`
+          : k.restricted_services.map((s) => `<span class="code-dim" style="margin:2px;">${esc(s)}</span>`).join(" ")
+        }
         </td>
         <td style="color:var(--text-3);">${fmtDate(k.create_time)}</td>
       </tr>`
@@ -1529,36 +1515,35 @@ function renderRegistryAndAuditLogs(payload) {
   const repos = payload.registry?.repositories || [];
   regBody.innerHTML = repos.length
     ? repos
-        .map(
-          (r) => `
+      .map(
+        (r) => `
         <tr>
           <td><strong>${esc(r.name)}</strong> <span class="code-dim">${esc(r.location)}</span></td>
           <td><span class="badge badge-muted">${esc(r.format)}</span></td>
           <td>
-            ${
-              (r.recent_images || []).length
-                ? r.recent_images
-                    .slice(0, 3)
-                    .map(
-                      (img) =>
-                        `<div style="margin-bottom:4px;"><code>${esc(img.uri.split("/").slice(-1)[0])}</code> <span style="font-size:11px; color:var(--text-3);">(${fmtDate(img.update_time)})</span></div>`
-                    )
-                    .join("")
-                : `<span style="color:var(--text-3);">Sem imagens recentes</span>`
-            }
+            ${(r.recent_images || []).length
+            ? r.recent_images
+              .slice(0, 3)
+              .map(
+                (img) =>
+                  `<div style="margin-bottom:4px;"><code>${esc(img.uri.split("/").slice(-1)[0])}</code> <span style="font-size:11px; color:var(--text-3);">(${fmtDate(img.update_time)})</span></div>`
+              )
+              .join("")
+            : `<span style="color:var(--text-3);">Sem imagens recentes</span>`
+          }
           </td>
           <td style="color:var(--text-3);">${fmtDate(r.update_time)}</td>
         </tr>`
-        )
-        .join("")
+      )
+      .join("")
     : `<tr><td colspan="4" style="color:var(--text-3);">Nenhum repositório encontrado.</td></tr>`;
 
   const logsBody = document.getElementById("auditLogsTableBody");
   const entries = payload.registry?.audit_entries || [];
   logsBody.innerHTML = entries.length
     ? entries
-        .map(
-          (e, idx) => `
+      .map(
+        (e, idx) => `
         <tr class="clickable-alert" onclick="inspectAuditLogEntry(${idx})" title="Clique para abrir o JSON completo numerado linha a linha">
           <td style="white-space:nowrap; color:var(--text-2); font-size:13px;">${fmtDate(e.timestamp)}</td>
           <td><code>${esc(e.principal || "sistema")}</code></td>
@@ -1574,8 +1559,8 @@ function renderRegistryAndAuditLogs(payload) {
             </div>
           </td>
         </tr>`
-        )
-        .join("")
+      )
+      .join("")
     : `<tr><td colspan="5" style="color:var(--text-3);">Sem entradas recentes.</td></tr>`;
 }
 
@@ -1683,38 +1668,38 @@ function renderLlmAuditBox(audits) {
       <div style="margin-top:10px; padding:9px 12px; background:var(--bg-subtle); border:1px solid var(--border); border-radius:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
         <span style="font-family:var(--font-mono); font-size:11.5px; font-weight:700; color:var(--text-2);">IPs observados nos logs:</span>
         ${observedIps
-          .map((item) => {
-            const who = (item.principals || []).join(", ");
-            const label = who ? `${item.ip} (${who} • ${item.count}x)` : `${item.ip} (${item.count}x)`;
-            return `<button type="button" class="btn btn-sm" style="font-family:var(--font-mono); font-size:11.5px; padding:3px 9px;"
+      .map((item) => {
+        const who = (item.principals || []).join(", ");
+        const label = who ? `${item.ip} (${who} • ${item.count}x)` : `${item.ip} (${item.count}x)`;
+        return `<button type="button" class="btn btn-sm" style="font-family:var(--font-mono); font-size:11.5px; padding:3px 9px;"
               onclick="inspectIpAuditLogs('${escJs(item.ip)}')"
               title="Clique para inspecionar as linhas exatas do Cloud Audit Logs para o IP ${esc(item.ip)}">IP ${esc(label)} ↗</button>`;
-          })
-          .join("")}
+      })
+      .join("")}
       </div>`
     : "";
 
   const findingsHtml = (latest.findings || []).length
     ? latest.findings
-        .map((f, fIdx) => {
-          const canExecute =
-            _isActionTargetValid(f.recommended_action, f.resource) &&
-            (f.severity === "CRITICAL" || f.severity === "HIGH");
-          const resolvedIp = _resolveFindingIp(f);
-          const firstCleanIp = resolvedIp
-            ? resolvedIp.replace(/\(.*?\)/g, "").split(",")[0].trim()
-            : "";
-          const isExternalIp =
-            Boolean(firstCleanIp) && firstCleanIp !== "internal" && firstCleanIp !== "gce-internal-metadata";
-          const ipBadgeHtml = resolvedIp
-            ? isExternalIp
-              ? `<span class="code-dim" style="border-color:var(--border-strong); color:var(--text-1); font-weight:600; cursor:pointer;"
+      .map((f, fIdx) => {
+        const canExecute =
+          _isActionTargetValid(f.recommended_action, f.resource) &&
+          (f.severity === "CRITICAL" || f.severity === "HIGH");
+        const resolvedIp = _resolveFindingIp(f);
+        const firstCleanIp = resolvedIp
+          ? resolvedIp.replace(/\(.*?\)/g, "").split(",")[0].trim()
+          : "";
+        const isExternalIp =
+          Boolean(firstCleanIp) && firstCleanIp !== "internal" && firstCleanIp !== "gce-internal-metadata";
+        const ipBadgeHtml = resolvedIp
+          ? isExternalIp
+            ? `<span class="code-dim" style="border-color:var(--border-strong); color:var(--text-1); font-weight:600; cursor:pointer;"
                   onclick="event.stopPropagation(); inspectIpAuditLogs('${escJs(firstCleanIp)}')"
                   title="Clique para ver os logs brutos deste IP">IP: ${esc(resolvedIp)} ↗</span>`
-              : `<span class="code-dim" title="Chamada interna da GCP">IP: ${esc(resolvedIp)}</span>`
-            : "";
+            : `<span class="code-dim" title="Chamada interna da GCP">IP: ${esc(resolvedIp)}</span>`
+          : "";
 
-          return `
+        return `
         <div class="row-card clickable-alert ${f.severity === "CRITICAL" ? "is-critical" : ""}" style="margin-top:12px;"
           onclick="inspectLlmFindingEvidence(${latest.id}, ${fIdx})"
           title="Clique para consultar o log bruto e a linha exata onde o Gemma 4 leu esta informação">
@@ -1729,17 +1714,16 @@ function renderLlmAuditBox(audits) {
             <div style="display:flex; gap:6px; flex-wrap:wrap;" onclick="event.stopPropagation()">
               <button type="button" class="btn btn-sm" onclick="inspectLlmFindingEvidence(${latest.id}, ${fIdx})">Ver Linha do Log ↗</button>
               <button type="button" class="btn btn-sm" onclick="askAboutLlmFinding(${latest.id}, ${fIdx})">Discutir no Chat</button>
-              ${
-                canExecute
-                  ? `<button class="btn btn-sm btn-emergency" onclick="promptCircuitSwitch('${escJs(f.recommended_action)}', '${escJs(f.resource)}', '${escJs(f.resource)}')">Executar ${esc(f.recommended_action)}</button>`
-                  : ""
-              }
+              ${canExecute
+            ? `<button class="btn btn-sm btn-emergency" onclick="promptCircuitSwitch('${escJs(f.recommended_action)}', '${escJs(f.resource)}', '${escJs(f.resource)}')">Executar ${esc(f.recommended_action)}</button>`
+            : ""
+          }
             </div>
           </div>
           <div style="margin-top:6px; color:var(--text-2);">${esc(f.indicator)}</div>
         </div>`;
-        })
-        .join("")
+      })
+      .join("")
     : `<div style="margin-top:10px; color:var(--text-2); font-size:13.5px;">Nenhuma anomalia identificada nos repositórios ou na trilha administrativa.</div>`;
 
   document.getElementById("llmLatestBox").innerHTML = `
@@ -1923,10 +1907,10 @@ function renderRulesAndSettings(rules, settings) {
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             ${renderSwitchHtml({
-              isOn: Boolean(r.enabled),
-              onClickJs: `toggleRuleById('${escJs(r.id)}')`,
-              title: r.enabled ? "Desativar relé" : "Ativar relé",
-            })}
+        isOn: Boolean(r.enabled),
+        onClickJs: `toggleRuleById('${escJs(r.id)}')`,
+        title: r.enabled ? "Desativar relé" : "Ativar relé",
+      })}
             <button class="btn btn-sm" onclick="openRuleWizard('${escJs(r.id)}')">Wizard</button>
             <button class="btn btn-sm" onclick="prefillRuleById('${escJs(r.id)}')">JSON</button>
             <button class="btn btn-sm" style="color:#FCA5A5;" onclick="removeRuleById('${escJs(r.id)}')" title="Remover este relé">Excluir</button>
@@ -2797,30 +2781,29 @@ function _renderWizParamsForm() {
           oninput="_WIZ.params.services = this.value.split(',').map(s=>s.trim()).filter(Boolean); _wizAutoDraftMeta();" />
         <div class="wiz-chip-row">
           ${commonServices
-            .map((svc) => {
-              const live = liveApis.find((a) => a.service === svc);
-              const sub = live ? ` (${fmtNum(live.requests_15m)}/15m)` : "";
-              return `<button type="button" class="wiz-chip ${selectedSet.has(svc) ? "is-selected" : ""}" onclick="wizToggleServiceChip('${escJs(svc)}')">${esc(svc)}${esc(sub)}</button>`;
-            })
-            .join("")}
+        .map((svc) => {
+          const live = liveApis.find((a) => a.service === svc);
+          const sub = live ? ` (${fmtNum(live.requests_15m)}/15m)` : "";
+          return `<button type="button" class="wiz-chip ${selectedSet.has(svc) ? "is-selected" : ""}" onclick="wizToggleServiceChip('${escJs(svc)}')">${esc(svc)}${esc(sub)}</button>`;
+        })
+        .join("")}
         </div>
       </div>
-      ${
-        rt === "api_requests_15m_gt"
-          ? `<div class="form-group" style="margin-top:14px;">
+      ${rt === "api_requests_15m_gt"
+        ? `<div class="form-group" style="margin-top:14px;">
               <label>2. Limite máximo de requisições em 15 minutos</label>
               <input type="number" min="1" value="${Number(p.max_requests_15m || 1500)}"
                 oninput="_WIZ.params.max_requests_15m = Number(this.value) || 100; _wizAutoDraftMeta();" />
               <div class="wiz-chip-row">
                 ${[100, 500, 1500, 5000, 15000]
-                  .map(
-                    (val) =>
-                      `<button type="button" class="wiz-chip ${Number(p.max_requests_15m) === val ? "is-selected" : ""}" onclick="_WIZ.params.max_requests_15m=${val}; _wizAutoDraftMeta(); renderRuleWizard();">${fmtNum(val)} req / 15m</button>`
-                  )
-                  .join("")}
+          .map(
+            (val) =>
+              `<button type="button" class="wiz-chip ${Number(p.max_requests_15m) === val ? "is-selected" : ""}" onclick="_WIZ.params.max_requests_15m=${val}; _wizAutoDraftMeta(); renderRuleWizard();">${fmtNum(val)} req / 15m</button>`
+          )
+          .join("")}
               </div>
             </div>`
-          : ""
+        : ""
       }`;
   }
 
@@ -2832,11 +2815,11 @@ function _renderWizParamsForm() {
           oninput="_WIZ.params.max_requests_15m = Number(this.value) || 1000;" />
         <div class="wiz-chip-row">
           ${[3000, 10000, 15000, 50000]
-            .map(
-              (val) =>
-                `<button type="button" class="wiz-chip ${Number(p.max_requests_15m) === val ? "is-selected" : ""}" onclick="_WIZ.params.max_requests_15m=${val}; renderRuleWizard();">${fmtNum(val)} req / 15m</button>`
-            )
-            .join("")}
+        .map(
+          (val) =>
+            `<button type="button" class="wiz-chip ${Number(p.max_requests_15m) === val ? "is-selected" : ""}" onclick="_WIZ.params.max_requests_15m=${val}; renderRuleWizard();">${fmtNum(val)} req / 15m</button>`
+        )
+        .join("")}
         </div>
       </div>`;
   }
@@ -2849,11 +2832,11 @@ function _renderWizParamsForm() {
           oninput="_WIZ.params.max_4xx_15m = Number(this.value) || 50;" />
         <div class="wiz-chip-row">
           ${[50, 150, 250, 500, 1000]
-            .map(
-              (val) =>
-                `<button type="button" class="wiz-chip ${Number(p.max_4xx_15m) === val ? "is-selected" : ""}" onclick="_WIZ.params.max_4xx_15m=${val}; renderRuleWizard();">${fmtNum(val)} erros 4xx</button>`
-            )
-            .join("")}
+        .map(
+          (val) =>
+            `<button type="button" class="wiz-chip ${Number(p.max_4xx_15m) === val ? "is-selected" : ""}" onclick="_WIZ.params.max_4xx_15m=${val}; renderRuleWizard();">${fmtNum(val)} erros 4xx</button>`
+        )
+        .join("")}
         </div>
       </div>`;
   }
@@ -2907,11 +2890,11 @@ function _renderWizParamsForm() {
           oninput="_WIZ.params.blocked_public_ports = this.value.split(',').map(s=>s.trim()).filter(Boolean);" />
         <div class="wiz-chip-row">
           ${portLabels
-            .map(
-              ([pnum, plbl]) =>
-                `<button type="button" class="wiz-chip ${selPorts.has(pnum) ? "is-selected" : ""}" onclick="wizTogglePortChip('${pnum}')">${esc(plbl)}</button>`
-            )
-            .join("")}
+        .map(
+          ([pnum, plbl]) =>
+            `<button type="button" class="wiz-chip ${selPorts.has(pnum) ? "is-selected" : ""}" onclick="wizTogglePortChip('${pnum}')">${esc(plbl)}</button>`
+        )
+        .join("")}
         </div>
       </div>`;
   }
@@ -2965,11 +2948,10 @@ function _renderWizParamsForm() {
       <div class="prov-label">Parâmetros Automáticos</div>
       <div style="font-size:13px; color:var(--text-2); line-height:1.5;">
         Esta condição não exige parâmetros numéricos adicionais — ela utiliza automaticamente o estado em tempo real e a baseline do seu projeto${rt === "unknown_vm_running" ? ` (${baseVmsCount} VM(s) atualmente na baseline)` : ""}.
-        ${
-          rt === "unknown_vm_running" && baseVmsCount === 0
-            ? `<div style="margin-top:10px;"><button type="button" class="btn btn-sm btn-white" onclick="adoptCurrentProjectBaseline()">Importar VMs Atuais para a Baseline Agora</button></div>`
-            : ""
-        }
+        ${rt === "unknown_vm_running" && baseVmsCount === 0
+      ? `<div style="margin-top:10px;"><button type="button" class="btn btn-sm btn-white" onclick="adoptCurrentProjectBaseline()">Importar VMs Atuais para a Baseline Agora</button></div>`
+      : ""
+    }
       </div>
     </div>`;
 }
@@ -3001,24 +2983,24 @@ function renderRuleWizard() {
         <div style="font-size:14.5px; font-weight:700; margin-bottom:8px;">Comece por um Modelo Pronto (1 Clique)</div>
         <div class="wiz-cards-grid" style="margin-bottom:20px;">
           ${WIZ_PRESETS.map(
-            (pr, i) => `
+      (pr, i) => `
             <button type="button" class="wiz-choice-card" onclick="wizApplyPreset(${i})">
               <span class="badge badge-ok" style="align-self:flex-start;">${esc(pr.category)}</span>
               <div class="wiz-choice-title">${esc(pr.label)}</div>
               <div class="wiz-choice-desc">Ação padrão: <code>${esc(pr.action)}</code></div>
             </button>`
-          ).join("")}
+    ).join("")}
         </div>
 
         <div style="font-size:14.5px; font-weight:700; margin-bottom:8px;">Ou escolha o Domínio da Nuvem</div>
         <div class="wiz-cards-grid">
           ${WIZ_CATEGORIES.map(
-            (c) => `
+      (c) => `
             <button type="button" class="wiz-choice-card ${_WIZ.category === c.id ? "is-selected" : ""}" onclick="wizSelectCategory('${c.id}')">
               <div class="wiz-choice-title">${esc(c.title)}</div>
               <div class="wiz-choice-desc">${esc(c.desc)}</div>
             </button>`
-          ).join("")}
+    ).join("")}
         </div>
       </div>`;
   } else if (_WIZ.step === 2) {
@@ -3030,14 +3012,14 @@ function renderRuleWizard() {
         </div>
         <div class="wiz-cards-grid">
           ${typesForCat
-            .map(
-              ([rtKey, m]) => `
+        .map(
+          ([rtKey, m]) => `
             <button type="button" class="wiz-choice-card ${_WIZ.rule_type === rtKey ? "is-selected" : ""}" onclick="wizSelectRuleType('${rtKey}')">
               <div class="wiz-choice-title">${esc(m.title)}</div>
               <div class="wiz-choice-desc">${esc(m.desc)}</div>
             </button>`
-            )
-            .join("")}
+        )
+        .join("")}
         </div>
         ${_renderWizParamsForm()}
       </div>`;
@@ -3053,15 +3035,15 @@ function renderRuleWizard() {
         </div>
         <div class="wiz-cards-grid" style="margin-bottom:20px;">
           ${actions
-            .map(
-              (act) => `
+        .map(
+          (act) => `
             <button type="button" class="wiz-choice-card ${_WIZ.action === act.id ? "is-selected" : ""}"
               onclick="_WIZ.action='${act.id}'; renderRuleWizard();">
               <div class="wiz-choice-title">${esc(act.title)}</div>
               <div class="wiz-choice-desc">${esc(act.desc)}</div>
             </button>`
-            )
-            .join("")}
+        )
+        .join("")}
         </div>
 
         <div style="font-size:14.5px; font-weight:700; margin-bottom:8px;">
@@ -3069,17 +3051,17 @@ function renderRuleWizard() {
         </div>
         <div class="wiz-chip-row">
           ${[
-            ["CRITICAL", "CRITICAL — Emergência Vermelha Pulsante"],
-            ["HIGH", "HIGH — Alta Prioridade"],
-            ["WARNING", "WARNING — Atenção Operacional (Âmbar)"],
-            ["MEDIUM", "MEDIUM — Monitoramento"],
-          ]
-            .map(
-              ([sev, lbl]) => `
+        ["CRITICAL", "CRITICAL — Emergência Vermelha Pulsante"],
+        ["HIGH", "HIGH — Alta Prioridade"],
+        ["WARNING", "WARNING — Atenção Operacional (Âmbar)"],
+        ["MEDIUM", "MEDIUM — Monitoramento"],
+      ]
+        .map(
+          ([sev, lbl]) => `
             <button type="button" class="wiz-chip ${_WIZ.severity === sev ? "is-selected" : ""}"
               onclick="_WIZ.severity='${sev}'; renderRuleWizard();">${esc(lbl)}</button>`
-            )
-            .join("")}
+        )
+        .join("")}
         </div>
       </div>`;
   } else {
@@ -3096,11 +3078,10 @@ function renderRuleWizard() {
           <div style="font-size:13.5px; color:var(--text-2);">
             <strong>Severidade:</strong> <span class="code-dim">${esc(_WIZ.severity)}</span> &bull;
             <strong>Resposta Automática:</strong> <span class="code-dim">${esc(_WIZ.action)}</span>
-            ${
-              _WIZ.action === "ALERT_ONLY"
-                ? "(apenas alerta, sem desligar recursos)"
-                : "(executa o bloqueio real quando a Chave Geral estiver em ARMADO, ou simula em SIMULAÇÃO)"
-            }
+            ${_WIZ.action === "ALERT_ONLY"
+        ? "(apenas alerta, sem desligar recursos)"
+        : "(executa o bloqueio real quando a Chave Geral estiver em ARMADO, ou simula em SIMULAÇÃO)"
+      }
           </div>
         </div>
 
@@ -3128,41 +3109,39 @@ function renderRuleWizard() {
             Ver JSON técnico gerado pelo assistente
           </summary>
           <pre style="margin-top:8px; padding:12px; background:var(--bg); border:1px solid var(--border); border-radius:8px; font-family:var(--font-mono); font-size:12px; overflow-x:auto;">${esc(
-            JSON.stringify(
-              {
-                id: _WIZ.id,
-                name: _WIZ.name,
-                category: _WIZ.category,
-                rule_type: _WIZ.rule_type,
-                severity: _WIZ.severity,
-                action: _WIZ.action,
-                params: _WIZ.params,
-                description: _WIZ.description,
-                enabled: _WIZ.enabled,
-              },
-              null,
-              2
-            )
-          )}</pre>
+        JSON.stringify(
+          {
+            id: _WIZ.id,
+            name: _WIZ.name,
+            category: _WIZ.category,
+            rule_type: _WIZ.rule_type,
+            severity: _WIZ.severity,
+            action: _WIZ.action,
+            params: _WIZ.params,
+            description: _WIZ.description,
+            enabled: _WIZ.enabled,
+          },
+          null,
+          2
+        )
+      )}</pre>
         </details>
       </div>`;
   }
 
   footEl.innerHTML = `
     <div>
-      ${
-        _WIZ.step > 1
-          ? `<button type="button" class="btn" onclick="wizGoStep(${_WIZ.step - 1})">&larr; Voltar</button>`
-          : `<span style="font-size:12.5px; color:var(--text-3);">Passo 1 de 4</span>`
-      }
+      ${_WIZ.step > 1
+      ? `<button type="button" class="btn" onclick="wizGoStep(${_WIZ.step - 1})">&larr; Voltar</button>`
+      : `<span style="font-size:12.5px; color:var(--text-3);">Passo 1 de 4</span>`
+    }
     </div>
     <div style="display:flex; gap:10px;">
       <button type="button" class="btn" onclick="closeRuleWizard()">Cancelar</button>
-      ${
-        _WIZ.step < 4
-          ? `<button type="button" class="btn btn-white" onclick="wizGoStep(${_WIZ.step + 1})">Próximo Passo &rarr;</button>`
-          : `<button type="button" class="btn btn-white" onclick="wizSaveRule()">${_WIZ.isEdit ? "Salvar Alterações no Relé" : "Criar e Ativar Relé"}</button>`
-      }
+      ${_WIZ.step < 4
+      ? `<button type="button" class="btn btn-white" onclick="wizGoStep(${_WIZ.step + 1})">Próximo Passo &rarr;</button>`
+      : `<button type="button" class="btn btn-white" onclick="wizSaveRule()">${_WIZ.isEdit ? "Salvar Alterações no Relé" : "Criar e Ativar Relé"}</button>`
+    }
     </div>`;
 }
 
