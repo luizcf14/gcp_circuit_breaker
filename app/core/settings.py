@@ -99,6 +99,10 @@ def _load_default_settings() -> dict[str, Any]:
         "email_on_alert": True,
         "email_on_breaker_trip": True,
         "email_on_breaker_untrip": True,
+        # Alerta sonoro no painel Web diferenciado por gravidade (CRITICAL/HIGH vs WARNING/MEDIUM vs LOW)
+        "sound_enabled": True,
+        "sound_min_severity": "WARNING",  # "CRITICAL" | "WARNING" | "ALL"
+        "sound_volume": 70,
         "trusted_admin_emails": [],
         "allowed_running_vms": [],
         "allowed_known_vms": [],

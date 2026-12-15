@@ -2,6 +2,250 @@ let STATE = null;
 let _PENDING_MODAL_ACTION = null;
 let _EMERGENCY_PREVIEW = false;
 let _CHAT_BUSY = false;
+let _AUDIO_CTX = null;
+let _ANNOUNCED_ALERT_IDS = new Set();
+let _ANNOUNCED_LLM_AUDIT_ID = null;
+let _AUDIO_TRACKER_INITIALIZED = false;
+let _PENDING_UNLOCK_SOUND_SEV = null;
+
+function _loadLocalSoundPrefs() {
+  try {
+    const raw = localStorage.getItem("cb_sound_prefs");
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function _saveLocalSoundPrefs(prefs) {
+  try {
+    const merged = { ..._loadLocalSoundPrefs(), ...prefs };
+    localStorage.setItem("cb_sound_prefs", JSON.stringify(merged));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function _effectiveSoundSettings(settings = {}) {
+  const local = _loadLocalSoundPrefs();
+  const enabled =
+    typeof settings.sound_enabled === "boolean"
+      ? settings.sound_enabled
+      : typeof local.sound_enabled === "boolean"
+      ? local.sound_enabled
+      : true;
+  const minSev = settings.sound_min_severity || local.sound_min_severity || "WARNING";
+  const vol = Number(settings.sound_volume ?? local.sound_volume ?? 70) || 70;
+  return {
+    sound_enabled: enabled,
+    sound_min_severity: minSev,
+    sound_volume: Math.min(100, Math.max(10, vol)),
+  };
+}
+
+function _getAudioCtx() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!_AUDIO_CTX || _AUDIO_CTX.state === "closed") {
+    _AUDIO_CTX = new Ctx();
+  }
+  return _AUDIO_CTX;
+}
+
+function _severityRank(sev) {
+  const s = String(sev || "").toUpperCase();
+  if (s === "CRITICAL") return 4;
+  if (s === "HIGH") return 3;
+  if (s === "WARNING" || s === "MEDIUM" || s === "SUSPICIOUS") return 2;
+  if (s === "LOW") return 1;
+  return 0;
+}
+
+function _meetsMinSoundSeverity(sev, minSetting = "WARNING") {
+  const rank = _severityRank(sev);
+  if (rank <= 0) return false;
+  const m = String(minSetting || "WARNING").toUpperCase();
+  if (m === "CRITICAL") return rank >= 3; // CRITICAL ou HIGH
+  if (m === "ALL") return rank >= 1; // LOW, MEDIUM, WARNING, HIGH, CRITICAL
+  return rank >= 2; // Padrão WARNING: WARNING/MEDIUM + HIGH/CRITICAL
+}
+
+function _scheduleNote(ctx, freq, startOffset, duration, peakGain, waveType = "triangle") {
+  const now = ctx.currentTime + startOffset;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = waveType;
+  osc.frequency.setValueAtTime(freq, now);
+
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(peakGain, now + 0.014);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + duration + 0.02);
+}
+
+async function playSeverityAlertSound(severity, { forceTest = false } = {}) {
+  const snd = _effectiveSoundSettings(STATE?.settings || {});
+  if (!forceTest && !snd.sound_enabled) return;
+
+  const ctx = _getAudioCtx();
+  if (!ctx) return;
+
+  if (ctx.state === "suspended") {
+    try {
+      await ctx.resume();
+    } catch {
+      _PENDING_UNLOCK_SOUND_SEV = severity;
+      return;
+    }
+    if (ctx.state === "suspended") {
+      _PENDING_UNLOCK_SOUND_SEV = severity;
+      return;
+    }
+  }
+
+  const masterVol = (snd.sound_volume / 100) * 0.28;
+  const rank = _severityRank(severity);
+
+  if (rank >= 3) {
+    // CRITICAL / HIGH: Alarme industrial urgente de dupla rajada (880Hz -> 659Hz -> 988Hz x2)
+    const seq = [
+      [880.0, 0.0, 0.13],
+      [659.25, 0.14, 0.13],
+      [987.77, 0.28, 0.18],
+      [880.0, 0.60, 0.13],
+      [659.25, 0.74, 0.13],
+      [987.77, 0.88, 0.22],
+    ];
+    for (const [f, off, dur] of seq) {
+      _scheduleNote(ctx, f, off, dur, masterVol, "sawtooth");
+      _scheduleNote(ctx, f * 0.5, off, dur, masterVol * 0.45, "triangle");
+    }
+  } else if (rank === 2) {
+    // WARNING / MEDIUM: Duplo chime âmbar de atenção operacional (C5 -> E5)
+    _scheduleNote(ctx, 523.25, 0.0, 0.19, masterVol * 0.85, "triangle");
+    _scheduleNote(ctx, 659.25, 0.21, 0.28, masterVol * 0.85, "triangle");
+  } else {
+    // LOW: Notificação curta e discreta (A4 suave)
+    _scheduleNote(ctx, 440.0, 0.0, 0.18, masterVol * 0.6, "sine");
+  }
+}
+
+function previewAlertSound(severity) {
+  const volInput = document.getElementById("cfgSoundVolume");
+  if (volInput && STATE?.settings) {
+    STATE.settings.sound_volume = Number(volInput.value) || 70;
+  }
+  playSeverityAlertSound(severity, { forceTest: true });
+}
+
+function renderSoundToggleBtn(settings = {}) {
+  const btn = document.getElementById("btnSoundToggle");
+  if (!btn) return;
+  const { sound_enabled } = _effectiveSoundSettings(settings);
+  const iconOn = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>`;
+  const iconOff = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>`;
+  btn.innerHTML = `${sound_enabled ? iconOn : iconOff} <span>${sound_enabled ? "Som: ON" : "Som: OFF"}</span>`;
+  btn.style.borderColor = sound_enabled ? "var(--ok-border)" : "var(--border-strong)";
+  btn.style.opacity = sound_enabled ? "1" : "0.75";
+}
+
+async function toggleSoundQuick() {
+  const cur = _effectiveSoundSettings(STATE?.settings || {});
+  const next = !cur.sound_enabled;
+  _saveLocalSoundPrefs({ sound_enabled: next });
+  if (STATE?.settings) {
+    STATE.settings.sound_enabled = next;
+  }
+  const chk = document.getElementById("cfgSoundEnabled");
+  if (chk) chk.checked = next;
+
+  if (!next && _AUDIO_CTX && _AUDIO_CTX.state !== "closed") {
+    try {
+      await _AUDIO_CTX.close();
+    } catch {
+      // ignore
+    }
+    _AUDIO_CTX = null;
+    _PENDING_UNLOCK_SOUND_SEV = null;
+  }
+
+  renderSoundToggleBtn(STATE?.settings || { sound_enabled: next });
+  try {
+    await apiFetch("/api/settings", {
+      method: "POST",
+      body: JSON.stringify({ sound_enabled: next }),
+    });
+  } catch {
+    // localStorage fallback already saved if older backend process hasn't restarted yet
+  }
+
+  if (next) {
+    playSeverityAlertSound("LOW", { forceTest: true });
+    showToast("Alerta sonoro ativado.");
+  } else {
+    showToast("Alerta sonoro desativado (mudo).");
+  }
+}
+
+function _evaluateAndTriggerAudioAlerts(openAlerts, latestLlm, settings) {
+  const snd = _effectiveSoundSettings(settings);
+  let highestNewSeverity = null;
+  const consider = (sev) => {
+    if (_meetsMinSoundSeverity(sev, snd.sound_min_severity)) {
+      if (!highestNewSeverity || _severityRank(sev) > _severityRank(highestNewSeverity)) {
+        highestNewSeverity = sev;
+      }
+    }
+  };
+
+  for (const a of openAlerts || []) {
+    if (!_ANNOUNCED_ALERT_IDS.has(a.id)) {
+      _ANNOUNCED_ALERT_IDS.add(a.id);
+      consider(a.severity);
+    }
+  }
+
+  if (latestLlm && latestLlm.id) {
+    if (!_AUDIO_TRACKER_INITIALIZED) {
+      // Na primeira abertura da página, não repete som de auditorias antigas do Gemma 4 já salvas
+      _ANNOUNCED_LLM_AUDIT_ID = latestLlm.id;
+    } else if (_ANNOUNCED_LLM_AUDIT_ID !== latestLlm.id) {
+      _ANNOUNCED_LLM_AUDIT_ID = latestLlm.id;
+      if (latestLlm.status === "CRITICAL") {
+        consider("CRITICAL");
+      } else if (latestLlm.status === "SUSPICIOUS") {
+        consider("WARNING");
+      } else if (Array.isArray(latestLlm.findings) && latestLlm.findings.length > 0) {
+        for (const f of latestLlm.findings) consider(f.severity);
+      }
+    }
+  }
+
+  _AUDIO_TRACKER_INITIALIZED = true;
+
+  if (highestNewSeverity && snd.sound_enabled) {
+    playSeverityAlertSound(highestNewSeverity);
+  }
+}
+
+// Desbloqueia Web Audio no primeiro clique/tecla do operador caso houvesse alarme ativo ao abrir a página
+["pointerdown", "keydown"].forEach((evtName) => {
+  window.addEventListener(
+    evtName,
+    () => {
+      if (_PENDING_UNLOCK_SOUND_SEV) {
+        const sev = _PENDING_UNLOCK_SOUND_SEV;
+        _PENDING_UNLOCK_SOUND_SEV = null;
+        playSeverityAlertSound(sev);
+      }
+    },
+    { passive: true }
+  );
+});
 
 (function initSavedTheme() {
   const saved = localStorage.getItem("gemma4_cb_theme");
@@ -27,6 +271,9 @@ function toggleEmergencyPreview() {
   if (btn) {
     btn.className = _EMERGENCY_PREVIEW ? "btn btn-sm btn-emergency" : "btn btn-sm";
     btn.textContent = _EMERGENCY_PREVIEW ? "Encerrar Teste de Emergência" : "Testar Visual de Emergência";
+  }
+  if (_EMERGENCY_PREVIEW) {
+    playSeverityAlertSound("CRITICAL");
   }
   renderAll();
 }
@@ -283,6 +530,8 @@ function renderAll() {
   }
 
   renderTopEmergencyBanner(openAlerts, latest_snapshot, latestLlm, settings);
+  renderSoundToggleBtn(settings);
+  _evaluateAndTriggerAudioAlerts(openAlerts, latestLlm, settings);
 
   // Resumo rápido dos circuitos no topo
   const activeRulesCount = (rules || []).filter((r) => r.enabled).length;
@@ -1940,6 +2189,15 @@ function renderRulesAndSettings(rules, settings) {
     document.getElementById("cfgLlmMin").value = settings.llm_interval_minutes || 15;
     document.getElementById("cfgLlmScore").value = settings.llm_auto_trip_score || 85;
     document.getElementById("cfgWebhook").value = settings.webhook_url || "";
+    const snd = _effectiveSoundSettings(settings);
+    const sndChk = document.getElementById("cfgSoundEnabled");
+    if (sndChk) sndChk.checked = Boolean(snd.sound_enabled);
+    const sndSev = document.getElementById("cfgSoundMinSeverity");
+    if (sndSev) sndSev.value = snd.sound_min_severity || "WARNING";
+    const sndVol = document.getElementById("cfgSoundVolume");
+    if (sndVol) sndVol.value = snd.sound_volume || 70;
+    const sndLbl = document.getElementById("lblSoundVolPct");
+    if (sndLbl) sndLbl.textContent = `${snd.sound_volume || 70}%`;
     document.getElementById("cfgEmailEnabled").checked = Boolean(settings.email_enabled);
     document.getElementById("cfgEmailOnAlert").checked = settings.email_on_alert !== false;
     document.getElementById("cfgEmailOnTrip").checked = settings.email_on_breaker_trip !== false;
@@ -2188,6 +2446,15 @@ async function saveGlobalSettings() {
     llm_interval_minutes: Number(document.getElementById("cfgLlmMin").value) || 15,
     llm_auto_trip_score: Number(document.getElementById("cfgLlmScore").value) || 85,
     webhook_url: document.getElementById("cfgWebhook").value.trim(),
+    sound_enabled: document.getElementById("cfgSoundEnabled")
+      ? document.getElementById("cfgSoundEnabled").checked
+      : true,
+    sound_min_severity: document.getElementById("cfgSoundMinSeverity")
+      ? document.getElementById("cfgSoundMinSeverity").value
+      : "WARNING",
+    sound_volume: document.getElementById("cfgSoundVolume")
+      ? Number(document.getElementById("cfgSoundVolume").value) || 70
+      : 70,
     email_enabled: document.getElementById("cfgEmailEnabled").checked,
     email_on_alert: document.getElementById("cfgEmailOnAlert").checked,
     email_on_breaker_trip: document.getElementById("cfgEmailOnTrip").checked,
@@ -2205,6 +2472,11 @@ async function saveGlobalSettings() {
     allowed_known_snapshots: document.getElementById("cfgAllowedSnapshots") ? splitList("cfgAllowedSnapshots") : undefined,
     authorized_snapshot_principals: document.getElementById("cfgAuthSnapPrincipals") ? splitList("cfgAuthSnapPrincipals") : undefined,
   };
+  _saveLocalSoundPrefs({
+    sound_enabled: patch.sound_enabled,
+    sound_min_severity: patch.sound_min_severity,
+    sound_volume: patch.sound_volume,
+  });
   await apiFetch("/api/settings", { method: "POST", body: JSON.stringify(patch) });
   document.getElementById("cfgSmtpPassword").value = "";
   window._CFG_FORM_HYDRATED = false;

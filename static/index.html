@@ -31,6 +31,10 @@
       </nav>
 
       <div class="topbar-meta">
+        <button class="btn btn-sm" id="btnSoundToggle" onclick="toggleSoundQuick()"
+          title="Ativar ou silenciar os alertas sonoros por gravidade (1 clique)">
+          Som: ON
+        </button>
         <button class="btn btn-sm" id="btnThemeToggle" onclick="toggleContrastTheme()"
           title="Alternar entre Escuro e Claro de Alto Contraste">
           Tema Claro/Escuro
@@ -658,6 +662,43 @@
           <div class="row-card" style="margin: 16px 0; padding: 16px;">
             <div class="row-top" style="margin-bottom: 10px;">
               <div>
+                <div class="panel-kicker">ALARME SONORO POR GRAVIDADE (SALA DE CONTROLE)</div>
+                <strong style="font-size: 14.5px;">Timbres Diferenciados para Emergência (CRITICAL) e Atenção (WARNING)</strong>
+              </div>
+              <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; font-weight:600;">
+                <input type="checkbox" id="cfgSoundEnabled" style="width:17px; height:17px;" checked />
+                <span>Ativar Alerta Sonoro</span>
+              </label>
+            </div>
+
+            <div class="form-grid" style="margin-bottom: 10px;">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label>Emitir Som a Partir de Qual Gravidade?</label>
+                <select id="cfgSoundMinSeverity">
+                  <option value="WARNING">WARNING e CRITICAL (Recomendado — sons distintos)</option>
+                  <option value="CRITICAL">Apenas CRITICAL / HIGH (Somente emergências graves)</option>
+                  <option value="ALL">Qualquer anomalia (incluindo LOW)</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label>Volume do Alarme (<span id="lblSoundVolPct">70%</span>)</label>
+                <input type="range" id="cfgSoundVolume" min="10" max="100" step="5" value="70"
+                  oninput="document.getElementById('lblSoundVolPct').textContent = this.value + '%';"
+                  style="width:100%; accent-color: var(--ok-led); cursor:pointer; margin-top:8px;" />
+              </div>
+            </div>
+
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <span style="font-size:12px; color:var(--text-3); font-family:var(--font-mono);">Testar timbres:</span>
+              <button type="button" class="btn btn-sm btn-emergency" onclick="previewAlertSound('CRITICAL')">Ouvir CRITICAL</button>
+              <button type="button" class="btn btn-sm" style="border-color:var(--warn-border);" onclick="previewAlertSound('WARNING')">Ouvir WARNING</button>
+              <button type="button" class="btn btn-sm" onclick="previewAlertSound('LOW')">Ouvir LOW</button>
+            </div>
+          </div>
+
+          <div class="row-card" style="margin: 16px 0; padding: 16px;">
+            <div class="row-top" style="margin-bottom: 10px;">
+              <div>
                 <div class="panel-kicker">NOTIFICAÇÕES POR E-MAIL (SMTP)</div>
                 <strong style="font-size: 14.5px;">Alertas, Acionamento e Desacionamento de Disjuntores</strong>
               </div>
@@ -816,7 +857,7 @@
   </footer>
 
   <div id="toast" class="toast"></div>
-  <script src="./app.js?v=20261215vms"></script>
+  <script src="./app.js?v=20261215sound"></script>
 </body>
 
 </html>

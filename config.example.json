@@ -13,6 +13,9 @@
   "email_on_alert": true,
   "email_on_breaker_trip": true,
   "email_on_breaker_untrip": true,
+  "sound_enabled": true,
+  "sound_min_severity": "WARNING",
+  "sound_volume": 70,
   "trusted_admin_emails": [
     "security-admin@example.com"
   ],
