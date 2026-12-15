@@ -13,14 +13,6 @@ import httpx
 
 from .gcp_client import get_json, post_json
 
-QUOTA_SERVICES = [
-    "compute.googleapis.com",
-    "run.googleapis.com",
-    "bigquery.googleapis.com",
-    "generativelanguage.googleapis.com",
-    "aiplatform.googleapis.com",
-]
-
 
 def is_admin_tier_role(
     role_name: str,
@@ -37,149 +29,66 @@ def is_admin_tier_role(
 async def collect_quotas_and_iam(
     client: httpx.AsyncClient, headers: dict[str, str], project_id: str, project_number: str
 ) -> dict[str, Any]:
-    """Verifica os Consumer Quota Overrides críticos, chaves USER_MANAGED, roles de todas as SAs/chaves e API Keys."""
+    """Verifica os Consumer Quota Overrides críticos diretamente por URI da métrica, SAs/Roles IAM e API Keys."""
+    tracked_specs = [
+        ("Compute Engine — vCPUs Totais", "compute.googleapis.com", "compute.googleapis.com/cpus_all_regions", "1/{project}", None, "global"),
+        ("Compute Engine — GPUs Totais", "compute.googleapis.com", "compute.googleapis.com/gpus_all_regions", "1/{project}", None, "global"),
+        ("Cloud Run — Alocação de GPUs L4 (us-central1)", "run.googleapis.com", "run.googleapis.com/nvidia_l4_gpu_allocation_no_zonal_redundancy", "1/min/{project}/{region}", "us-central1", "us-central1"),
+        ("BigQuery — Bytes Escaneados / Dia (MiB)", "bigquery.googleapis.com", "bigquery.googleapis.com/quota/query/usage", "1/d/{project}", None, "global"),
+        ("Vertex AI — Online Prediction (us-central1 / min)", "aiplatform.googleapis.com", "aiplatform.googleapis.com/online_prediction_requests", "1/min/{project}/{region}", "us-central1", "us-central1"),
+        ("Gemini API — Generate Requests / Dia / Modelo", "generativelanguage.googleapis.com", "generativelanguage.googleapis.com/generate_requests_per_model_per_day", "1/d/{project}/{model}", None, "por modelo"),
+        ("Gemini API — Embeddings / Minuto", "generativelanguage.googleapis.com", "generativelanguage.googleapis.com/embed_content_requests", "1/min/{project}/{region}", None, "por região"),
+    ]
 
-    async def _fetch_svc_quotas(svc: str) -> tuple[str, Any]:
-        url = f"https://serviceusage.googleapis.com/v1beta1/projects/{project_number}/services/{svc}/consumerQuotaMetrics"
-        _, data = await get_json(client, url, headers, params={"view": "FULL", "pageSize": 100})
-        return svc, data
+    async def _fetch_single_metric(spec: tuple[str, str, str, str, str | None, str]) -> dict[str, Any]:
+        label, svc, metric_name, unit, region, scope = spec
+        url = (
+            f"https://serviceusage.googleapis.com/v1beta1/projects/{project_number}/services/"
+            f"{svc}/consumerQuotaMetrics/" + urllib.parse.quote(metric_name, safe="")
+        )
+        st, doc = await get_json(client, url, headers, params={"view": "FULL"})
+        effective: int | None = None
+        default_val: int | None = None
+        has_ov = False
+        if st == 200 and isinstance(doc, dict):
+            for lim in doc.get("consumerQuotaLimits", []):
+                if unit and lim.get("unit") != unit:
+                    continue
+                for bucket in lim.get("quotaBuckets", []):
+                    dims = bucket.get("dimensions") or {}
+                    if (region is None and not dims) or (region is not None and dims.get("region") == region):
+                        has_ov = "consumerOverride" in bucket
+                        raw_eff = bucket.get("effectiveLimit")
+                        raw_def = bucket.get("defaultLimit")
+                        default_val = int(raw_def) if raw_def is not None else 0
+                        effective = int(raw_eff) if raw_eff is not None else (0 if (has_ov or default_val == 0) else None)
+                        break
+        return {
+            "label": label,
+            "service": svc,
+            "metric": metric_name,
+            "unit": unit,
+            "scope": scope,
+            "effective": effective,
+            "default": default_val,
+            "has_override": has_ov,
+        }
 
     sa_url = f"https://iam.googleapis.com/v1/projects/{project_id}/serviceAccounts"
     ak_url = f"https://apikeys.googleapis.com/v2/projects/{project_id}/locations/global/keys"
     iam_url = f"https://cloudresourcemanager.googleapis.com/v1/projects/{project_id}:getIamPolicy"
 
     results = await asyncio.gather(
-        *[_fetch_svc_quotas(s) for s in QUOTA_SERVICES],
+        *[_fetch_single_metric(sp) for sp in tracked_specs],
         get_json(client, sa_url, headers, params={"pageSize": 100}),
         get_json(client, ak_url, headers),
         post_json(client, iam_url, headers, {}),
     )
 
-    quota_maps = dict(results[: len(QUOTA_SERVICES)])
-    st_sa, sa_data = results[len(QUOTA_SERVICES)]
-    st_ak, ak_data = results[len(QUOTA_SERVICES) + 1]
-    st_iam, iam_data = results[len(QUOTA_SERVICES) + 2]
-
-    def _find_limit(svc: str, metric_name: str, unit: str | None = None, region: str | None = None) -> dict[str, Any]:
-        doc = quota_maps.get(svc)
-        if not isinstance(doc, dict):
-            return {"effective": None, "default": None, "has_override": False}
-        for metric_item in doc.get("metrics", []):
-            if metric_item.get("metric") == metric_name:
-                for lim in metric_item.get("consumerQuotaLimits", []):
-                    if unit and lim.get("unit") != unit:
-                        continue
-                    for bucket in lim.get("quotaBuckets", []):
-                        dims = bucket.get("dimensions") or {}
-                        if (region is None and not dims) or (region is not None and dims.get("region") == region):
-                            eff = bucket.get("effectiveLimit")
-                            has_ov = "consumerOverride" in bucket
-                            return {
-                                "effective": int(eff) if eff is not None else (0 if has_ov else None),
-                                "default": int(bucket["defaultLimit"]) if bucket.get("defaultLimit") is not None else None,
-                                "has_override": has_ov,
-                            }
-        return {"effective": None, "default": None, "has_override": False}
-
-    key_quotas = [
-        {
-            "label": "Compute Engine — vCPUs Totais",
-            "service": "compute.googleapis.com",
-            "metric": "compute.googleapis.com/cpus_all_regions",
-            "unit": "1/{project}",
-            "scope": "global",
-            **_find_limit("compute.googleapis.com", "compute.googleapis.com/cpus_all_regions", "1/{project}"),
-        },
-        {
-            "label": "Compute Engine — GPUs Totais",
-            "service": "compute.googleapis.com",
-            "metric": "compute.googleapis.com/gpus_all_regions",
-            "unit": "1/{project}",
-            "scope": "global",
-            **_find_limit("compute.googleapis.com", "compute.googleapis.com/gpus_all_regions", "1/{project}"),
-        },
-        {
-            "label": "Cloud Run — Alocação de GPUs L4 (us-central1)",
-            "service": "run.googleapis.com",
-            "metric": "run.googleapis.com/nvidia_l4_gpu_allocation_no_zonal_redundancy",
-            "unit": "1/min/{project}/{region}",
-            "scope": "us-central1",
-            **_find_limit(
-                "run.googleapis.com",
-                "run.googleapis.com/nvidia_l4_gpu_allocation_no_zonal_redundancy",
-                "1/min/{project}/{region}",
-                region="us-central1",
-            ),
-        },
-        {
-            "label": "BigQuery — Bytes Escaneados / Dia (MiB)",
-            "service": "bigquery.googleapis.com",
-            "metric": "bigquery.googleapis.com/quota/query/usage",
-            "unit": "1/d/{project}",
-            "scope": "global",
-            **_find_limit("bigquery.googleapis.com", "bigquery.googleapis.com/quota/query/usage", "1/d/{project}"),
-        },
-        {
-            "label": "Gemini API — Generate Requests / Dia / Modelo",
-            "service": "generativelanguage.googleapis.com",
-            "metric": "generativelanguage.googleapis.com/generate_requests_per_model_per_day",
-            "unit": "1/d/{project}/{model}",
-            "scope": "por modelo",
-            **_find_limit(
-                "generativelanguage.googleapis.com",
-                "generativelanguage.googleapis.com/generate_requests_per_model_per_day",
-                "1/d/{project}/{model}",
-            ),
-        },
-        {
-            "label": "Gemini API — Embeddings / Minuto",
-            "service": "generativelanguage.googleapis.com",
-            "metric": "generativelanguage.googleapis.com/embed_content_requests",
-            "unit": "1/min/{project}/{region}",
-            "scope": "por região",
-            **_find_limit(
-                "generativelanguage.googleapis.com",
-                "generativelanguage.googleapis.com/embed_content_requests",
-                "1/min/{project}/{region}",
-            ),
-        },
-    ]
-
-    v_pred_url = (
-        f"https://serviceusage.googleapis.com/v1beta1/projects/{project_number}/services/"
-        "aiplatform.googleapis.com/consumerQuotaMetrics/"
-        + urllib.parse.quote("aiplatform.googleapis.com/online_prediction_requests", safe="")
-    )
-    st_vp, vp_data = await get_json(client, v_pred_url, headers, params={"view": "FULL"})
-    vertex_usc1_eff: int | None = None
-    vertex_global_eff: int | None = None
-    vertex_has_ov = False
-    if st_vp == 200 and isinstance(vp_data, dict):
-        for lim in vp_data.get("consumerQuotaLimits", []):
-            for bucket in lim.get("quotaBuckets", []):
-                dims = bucket.get("dimensions") or {}
-                has_ov = "consumerOverride" in bucket
-                val = int(bucket["effectiveLimit"]) if bucket.get("effectiveLimit") is not None else (0 if has_ov else None)
-                if not dims:
-                    vertex_global_eff = val
-                elif dims.get("region") == "us-central1":
-                    vertex_usc1_eff = val
-                    vertex_has_ov = has_ov
-
-    key_quotas.insert(
-        4,
-        {
-            "label": "Vertex AI — Online Prediction (us-central1 / min)",
-            "service": "aiplatform.googleapis.com",
-            "metric": "aiplatform.googleapis.com/online_prediction_requests",
-            "unit": "1/min/{project}/{region}",
-            "scope": "us-central1",
-            "effective": vertex_usc1_eff,
-            "default": 30000,
-            "has_override": vertex_has_ov,
-            "other_regions_effective": vertex_global_eff,
-        },
-    )
+    key_quotas = list(results[: len(tracked_specs)])
+    st_sa, sa_data = results[len(tracked_specs)]
+    st_ak, ak_data = results[len(tracked_specs) + 1]
+    st_iam, iam_data = results[len(tracked_specs) + 2]
 
     project_roles_by_sa: dict[str, set[str]] = {}
     google_agents_roles_map: dict[str, list[str]] = {}

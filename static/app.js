@@ -1369,6 +1369,24 @@ function renderRegistryAndAuditLogs(payload) {
     : `<tr><td colspan="5" style="color:var(--text-3);">Sem entradas recentes.</td></tr>`;
 }
 
+function _isActionTargetValid(action, resource) {
+  const res = String(resource || "").trim();
+  if (!action || action === "NONE" || !res) return false;
+  if (action === "STOP_VM") {
+    const vms = STATE?.latest_snapshot?.payload?.compute?.vms || [];
+    return vms.some((v) => v.name === res || `${v.zone}/${v.name}` === res);
+  }
+  if (action === "DISABLE_API") return res.endsWith(".googleapis.com");
+  if (action === "CLOSE_BUCKET_PUBLIC") {
+    const bks = STATE?.latest_snapshot?.payload?.buckets?.buckets || [];
+    return bks.some((b) => b.name === res || `gs://${b.name}` === res);
+  }
+  if (["DISABLE_SA_AND_KEYS", "DELETE_SA_USER_KEYS", "DISABLE_SERVICE_ACCOUNT"].includes(action)) {
+    return res.includes("@");
+  }
+  return true;
+}
+
 function renderLlmAuditBox(audits) {
   const latest = audits[0];
   const badgeCls =
@@ -1377,8 +1395,7 @@ function renderLlmAuditBox(audits) {
     ? latest.findings
         .map((f) => {
           const canExecute =
-            f.recommended_action &&
-            f.recommended_action !== "NONE" &&
+            _isActionTargetValid(f.recommended_action, f.resource) &&
             (f.severity === "CRITICAL" || f.severity === "HIGH");
           const askPrompt = `Explique em detalhes o achado [${f.severity} / ${f.category}] sobre '${f.resource}': "${f.indicator}" e me diga o que aparece nos logs sobre isso.`;
           return `

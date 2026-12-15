@@ -74,7 +74,8 @@ def build_audit_system_prompt(settings: dict[str, Any]) -> str:
         "Contexto legítimo importante (evite falsos positivos):\n"
         f"{admins_line}"
         f"{buckets_line}"
-        "- Em 'protective_quota_caps', 'cap_limit' com 'hard_cap_active: true' significa que a TRAVA PROTETIVA DE COTA está configurada e saudável (NÃO significa cota excedida!). Só reporte problema em cotas se 'hard_cap_active' for false ou 'cap_limit' for -1 (ilimitado).\n"
+        "- Em 'protective_quota_caps', 'protected: true' ou 'effective_limit: 0' significa que a cota está protegida/zerada (NÃO é problema!). Só reporte risco em cotas se 'effective_limit' for -1 (ilimitado) em uma API crítica.\n"
+        "- Em 'api_keys', chaves com 'is_unrestricted: false' e 'restricted_to' preenchido já estão devidamente restritas e seguras (NÃO reporte como anomalia!). Só alerte API Keys se 'is_unrestricted' for true.\n"
         "- Se não houver anomalia real, classifique status='NORMAL', risk_score baixo (0 a 15) e deixe findings=[] ou recommended_action='NONE'. Nunca recomende STOP_VM se o resource não for o nome exato de uma VM.\n\n"
         "Responda ESTRITAMENTE em JSON válido seguindo o schema fornecido, sempre em português (pt-BR)."
     )

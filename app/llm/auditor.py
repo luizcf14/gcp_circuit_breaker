@@ -74,8 +74,21 @@ def _build_compact_audit_payload(posture: dict[str, Any], settings: dict[str, An
             if b["is_public"]
         ],
         "protective_quota_caps": [
-            {"metric": q["metric"].split("/")[-1], "cap_limit": q["effective"], "hard_cap_active": q["has_override"]}
+            {
+                "metric": q["metric"].split("/")[-1],
+                "effective_limit": q["effective"],
+                "default_limit": q["default"],
+                "protected": bool(q["has_override"] or q["effective"] == 0),
+            }
             for q in posture["quotas_iam"]["quotas"]
+        ],
+        "api_keys": [
+            {
+                "name": k["display_name"],
+                "restricted_to": k["restricted_services"],
+                "is_unrestricted": k["is_unrestricted"],
+            }
+            for k in posture["quotas_iam"].get("api_keys", [])
         ],
         "user_sa_keys": posture["quotas_iam"]["user_managed_keys_total"],
         "sa_roles_active": {
@@ -191,6 +204,28 @@ async def run_llm_registry_and_log_audit(
             "summary": err_msg,
             "findings": [],
         }
+
+    # Sanitiza ações alucinadas por modelos menores (ex.: STOP_VM quando resource não é uma VM real)
+    valid_vms = {v["name"] for v in posture["compute"]["vms"]} | {
+        f"{v['zone']}/{v['name']}" for v in posture["compute"]["vms"]
+    }
+    valid_buckets = {b["name"] for b in posture["buckets"]["buckets"]} | {
+        f"gs://{b['name']}" for b in posture["buckets"]["buckets"]
+    }
+    for finding in parsed.findings:
+        res_name = finding.resource.strip()
+        act = finding.recommended_action
+        if act == "STOP_VM" and res_name not in valid_vms:
+            finding.recommended_action = "NONE"
+        elif act == "DISABLE_API" and not res_name.endswith(".googleapis.com"):
+            finding.recommended_action = "NONE"
+        elif act == "CLOSE_BUCKET_PUBLIC" and res_name not in valid_buckets:
+            finding.recommended_action = "NONE"
+        elif act in ("DISABLE_SA_AND_KEYS", "DELETE_SA_USER_KEYS", "DISABLE_SERVICE_ACCOUNT") and "@" not in res_name:
+            finding.recommended_action = "NONE"
+
+    if parsed.risk_score <= 25 and parsed.status == "CRITICAL" and not any(f.severity == "CRITICAL" for f in parsed.findings):
+        parsed.status = "SUSPICIOUS" if parsed.findings else "NORMAL"
 
     findings_dicts = [f.model_dump() for f in parsed.findings]
     audit_id = save_llm_audit(
