@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GCP Circuit Breaker</title>
-  <link rel="stylesheet" href="./styles.css?v=20261214chat" />
+  <link rel="stylesheet" href="./styles.css?v=20261215layout" />
 </head>
 
 <body>
@@ -201,9 +201,9 @@
               <div class="panel-kicker">TELEMETRIA &amp; ANOMALIAS</div>
               <h2 class="panel-title">Alertas Ativos de Consumo &amp; Postura</h2>
             </div>
-            <button class="btn btn-sm" onclick="ackAllAlerts()">Reconhecer todos</button>
+            <button class="btn btn-sm" id="btnAckAllPanel" onclick="ackAllAlerts()">Reconhecer todos</button>
           </div>
-          <div id="alertsList">Carregando...</div>
+          <div id="alertsList" class="feed-scroll">Carregando...</div>
         </div>
 
         <div class="panel">
@@ -213,7 +213,7 @@
               <h2 class="panel-title">Histórico de Acionamentos do Disjuntor</h2>
             </div>
           </div>
-          <div id="breakerEventsList">Nenhum acionamento registrado.</div>
+          <div id="breakerEventsList" class="feed-scroll">Nenhum acionamento registrado.</div>
         </div>
       </div>
     </section>
@@ -816,7 +816,7 @@
   </footer>
 
   <div id="toast" class="toast"></div>
-  <script src="./app.js?v=20261215ip"></script>
+  <script src="./app.js?v=20261215layout"></script>
 </body>
 
 </html>

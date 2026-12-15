@@ -729,36 +729,68 @@ function renderRulesBreakerBoard(rules) {
    ========================================================================== */
 function renderAlerts(alerts) {
   const box = document.getElementById("alertsList");
-  if (!alerts.length) {
-    box.innerHTML = `<span class="badge badge-ok">Postura íntegra — nenhuma anomalia ativa</span>`;
-    return;
+  const ackAllBtn = document.getElementById("btnAckAllPanel");
+  const activeAlerts = alerts.filter((a) => !a.acknowledged);
+  const ackedAlerts = alerts.filter((a) => a.acknowledged);
+
+  if (ackAllBtn) {
+    ackAllBtn.style.display = activeAlerts.length > 0 ? "inline-flex" : "none";
+    ackAllBtn.textContent = `Reconhecer todos (${activeAlerts.length})`;
   }
-  box.innerHTML = alerts
-    .slice(0, 30)
-    .map(
-      (a) => `
-      <div class="row-card clickable-alert ${a.severity === "CRITICAL" ? "is-critical" : a.severity === "WARNING" ? "is-warning" : ""} ${a.acknowledged ? "acked" : ""}" onclick="inspectAlertEvidence(${a.id})" title="Clique para inspecionar a origem da coleta, o log e a linha exata">
-        <div class="row-top">
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span class="badge ${a.severity === "CRITICAL" ? "badge-fault" : a.severity === "WARNING" ? "badge-warn" : "badge-muted"}">${esc(a.severity)}</span>
-            <strong style="font-size:14px;">${esc(a.rule_name)}</strong>
-            <span class="code-dim">${esc(a.target_resource)}</span>
-            <span class="inspect-hint">Ver Origem &amp; Log ↗</span>
-          </div>
-          <div style="display:flex; gap:8px; align-items:center;" onclick="event.stopPropagation()">
-            <span style="font-size:12px; color:var(--text-3);">${fmtDate(a.created_at)}</span>
-            ${
-              !a.acknowledged
-                ? `<button class="btn btn-sm" onclick="ackAlert(${a.id})">Reconhecer</button>`
-                : ""
-            }
-          </div>
+
+  const renderCard = (a, isAcked) => `
+    <div class="row-card clickable-alert ${
+      !isAcked
+        ? a.severity === "CRITICAL"
+          ? "is-critical"
+          : a.severity === "WARNING"
+          ? "is-warning"
+          : ""
+        : "acked"
+    }" onclick="inspectAlertEvidence(${a.id})" title="Clique para inspecionar a origem da coleta, o log e a linha exata">
+      <div class="row-top">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0;">
+          <span class="badge ${
+            isAcked
+              ? "badge-muted"
+              : a.severity === "CRITICAL"
+              ? "badge-fault"
+              : a.severity === "WARNING"
+              ? "badge-warn"
+              : "badge-muted"
+          }">${esc(isAcked ? `${a.severity} • RECONHECIDO` : a.severity)}</span>
+          <strong style="font-size:14px;">${esc(a.rule_name)}</strong>
+          <span class="code-dim">${esc(a.target_resource)}</span>
         </div>
-        <div style="margin: 6px 0; color:var(--text-2); font-size:13.5px;">${esc(a.message)}</div>
-        <div style="font-size:12px; color:var(--text-3);">Resposta do Disjuntor: <code>${esc(a.breaker_status)}</code></div>
-      </div>`
-    )
-    .join("");
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;" onclick="event.stopPropagation()">
+          <span style="font-size:12px; color:var(--text-3); font-family:var(--font-mono); white-space:nowrap;">${fmtDate(a.created_at)}</span>
+          <button type="button" class="btn btn-sm" onclick="inspectAlertEvidence(${a.id})">Ver Origem &amp; Log ↗</button>
+          ${!isAcked ? `<button type="button" class="btn btn-sm" onclick="ackAlert(${a.id})">Reconhecer</button>` : ""}
+        </div>
+      </div>
+      <div style="margin: 6px 0; color:var(--text-2); font-size:13.5px;">${esc(a.message)}</div>
+      <div style="font-size:12px; color:var(--text-3);">Resposta do Disjuntor: <code>${esc(a.breaker_status)}</code></div>
+    </div>`;
+
+  const activeHtml = activeAlerts.length
+    ? activeAlerts.slice(0, 20).map((a) => renderCard(a, false)).join("")
+    : `<div style="padding:12px 14px; border:1px solid var(--ok-border); background:var(--ok-bg); border-radius:8px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+        <span class="badge badge-ok">Postura íntegra — nenhum alerta ativo</span>
+        <span style="font-size:12.5px; color:var(--text-2);">Todos os circuitos ativos operam dentro da baseline.</span>
+      </div>`;
+
+  const ackedHtml = ackedAlerts.length
+    ? `<details style="margin-top:14px;">
+        <summary style="cursor:pointer; font-family:var(--font-mono); font-size:12px; font-weight:600; color:var(--text-2); padding:6px 2px;">
+          Histórico de alertas já reconhecidos (${ackedAlerts.length})
+        </summary>
+        <div style="margin-top:10px;">
+          ${ackedAlerts.slice(0, 20).map((a) => renderCard(a, true)).join("")}
+        </div>
+      </details>`
+    : "";
+
+  box.innerHTML = activeHtml + ackedHtml;
 }
 
 /* ==========================================================================
@@ -1090,42 +1122,40 @@ async function inspectBreakerEvent(idx) {
 function renderBreakerEvents(events) {
   const box = document.getElementById("breakerEventsList");
   if (!events.length) {
-    box.innerHTML = `<div style="color:var(--text-3); font-size:12.5px;">Nenhuma ação automática ou manual registrada até o momento.</div>`;
+    box.innerHTML = `<div style="color:var(--text-3); font-size:13px;">Nenhuma ação automática ou manual registrada até o momento.</div>`;
     return;
   }
-  box.innerHTML = `
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Horário</th>
-            <th>Modo</th>
-            <th>Ação</th>
-            <th>Alvo</th>
-            <th>Resultado</th>
-            <th>Log</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${events
-            .slice(0, 25)
-            .map(
-              (e, idx) => `
-            <tr class="clickable-alert" onclick="inspectBreakerEvent(${idx})" title="Clique para ver o registro e a linha do log na GCP">
-              <td style="white-space:nowrap; color:var(--text-3); font-size:12px;">${fmtDate(e.executed_at)}</td>
-              <td><span class="badge ${e.mode === "DRY_RUN" ? "badge-muted" : "badge-fault"}">${esc(e.mode)}</span></td>
-              <td><code>${esc(e.action)}</code></td>
-              <td><span class="code-dim">${esc(e.target_resource)}</span></td>
-              <td style="color:var(--text-2); font-size:12px;">${esc(e.result_message)}</td>
-              <td onclick="event.stopPropagation()">
-                <button type="button" class="btn btn-sm" onclick="inspectBreakerEvent(${idx})">Ver Linha do Log ↗</button>
-              </td>
-            </tr>`
-            )
-            .join("")}
-        </tbody>
-      </table>
-    </div>`;
+  const resetActions = new Set(["ENABLE_API", "START_VM", "ENABLE_SERVICE_ACCOUNT", "UNLOCK_SNAPSHOT_GENERATION"]);
+  box.innerHTML = events
+    .slice(0, 25)
+    .map((e, idx) => {
+      const isDry = e.mode === "DRY_RUN";
+      const isReset = resetActions.has(e.action);
+      const badgeCls = isDry ? "badge-muted" : isReset ? "badge-ok" : "badge-fault";
+      return `
+      <div class="row-card clickable-alert" onclick="inspectBreakerEvent(${idx})" title="Clique para ver o registro completo e a linha do log na GCP">
+        <div class="row-top">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0;">
+            <span class="badge ${badgeCls}">${esc(e.mode)}</span>
+            <code>${esc(e.action)}</code>
+            <span class="code-dim">${esc(e.target_resource)}</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;" onclick="event.stopPropagation()">
+            <span style="font-size:12px; color:var(--text-3); font-family:var(--font-mono); white-space:nowrap;">${fmtDate(e.executed_at)}</span>
+            <button type="button" class="btn btn-sm" onclick="inspectBreakerEvent(${idx})">Ver Linha do Log ↗</button>
+          </div>
+        </div>
+        <div style="margin-top:7px; color:var(--text-2); font-size:13.5px; line-height:1.45;">
+          ${esc(e.result_message)}
+        </div>
+        ${
+          e.trigger_source
+            ? `<div style="margin-top:4px; font-size:11.5px; color:var(--text-3); font-family:var(--font-mono);">Gatilho: ${esc(e.trigger_source)}</div>`
+            : ""
+        }
+      </div>`;
+    })
+    .join("");
 }
 
 function renderApisTable(emergencySet = new Set()) {
